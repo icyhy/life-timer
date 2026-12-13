@@ -1,0 +1,65 @@
+# Life Timer 开发交接
+
+更新于 2026-12-13，代码基线为 main 的 `3610b9b`，Android 版本为 0.1.0（versionCode 1）。本文面向首次克隆仓库的开发者和编码 Agent。接手时先执行 `git status -sb` 和 `git log -5 --oneline`，若已有后续提交，先核对本文之后的变化。
+
+**当前可以试用离线版。** 接手后先复现构建、核对 CI 和真机数据持久性。没有测试手机时，可独立开发下文的只读笔记解析器。尚无可连接的同步服务，也不需要真实知识库。
+
+## 从干净检出开始
+
+准备 JDK 17、Android SDK Platform 35 和 Build Tools 35.0.0，设置 `ANDROID_HOME`。使用仓库自带的 Gradle 8.9 Wrapper。首次解析依赖需要网络。Windows 将 `./gradlew` 换成 `gradlew.bat`。
+
+```sh
+./gradlew --version
+./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+# 另跑 Android 模拟测试，首次需下载 Robolectric 镜像
+./gradlew -PsimulateAndroid :app:testDebugUnitTest
+```
+
+- 在第二条命令后查看 `app/build/reports/tests/testDebugUnitTest/index.html`。第三条命令会更新同一份报告。APK 在 `app/build/outputs/apk/debug/app-debug.apk`。
+- [验收记录](VERIFICATION.md)记载原始离线版构建成功，14 项普通测试和 2 项 Robolectric 测试通过。随后两次提交只改了工作流和依赖解析。已用已有编译产物重跑 14 项普通测试，全部通过。当前环境限制 Gradle 创建本地套接字，尚未从干净检出复验最新构建。
+- 检查 [Actions](https://github.com/icyhy/life-timer/actions) 对应提交的结果。此前依次遇到 sdkmanager 路径和 KSP 插件标记解析失败。`929f416` 改用 SDK 内绝对路径，`3610b9b` 在 [settings.gradle.kts](settings.gradle.kts) 直接解析 KSP 实现模块并增加 Maven Central 镜像。最新远端结果未核实。若仍失败，先定位首个失败步骤及依赖坐标，保留 Kotlin 2.0.21 与 KSP 2.0.21-1.0.28 的配套关系。
+- [工作流](.github/workflows/android.yml)只运行普通测试、构建并上传调试 APK。模拟测试、真机回归和正式发布均未自动化。不同调试签名不能直接覆盖安装，切勿为调试清除有真实数据的应用。
+
+## 已交付与缺口
+
+[README](README.md) 提供用户操作路径。[完整方案](LifeTimer-Plan.md) 第 6 节定义里程碑和验收目标。[交互原型](LifeTimer-Prototype.html) 仅用于对照设计。
+
+| 阶段 | 当前实现 | 仍需完成 |
+| --- | --- | --- |
+| M0 方案 | 已评审，确定先离线、再本地目录、再网关 | 变更时间语义或同步边界时同步更新方案 |
+| M1 单机 | 人物、分类、自动节点、日期校正、相对事件、置顶和事件回收站已实现 | 真机飞行模式重启、跨时区和覆盖升级回归 |
+| M2 回看 | 周历、里程碑、进度、公式、图文手记和海报预览已实现 | 旋转会丢未保存表单。每条手记只支持一张图。周格跳转、手记回收站、相册及寿命选项尚缺 |
+| M3 本地 Vault | 可通过系统文件选择器创建 Markdown 和照片 ZIP | 无导入、持久目录授权、基线、合并及 LiveSync 往返验证。ZIP 不能直接恢复数据库 |
+| M4 网关 | 仅有设计 | Mac mini 服务、配对、断网重试、冲突恢复和模式切换 |
+| M5 开源交付 | GPL-3.0-only、源码、构建说明、验收记录及调试工作流 | 补充示例笔记、隐私说明、第三方许可清单、网关部署文档和发布验证 |
+
+## 从哪里改
+
+生产代码位于 [org.lifetimer.app](app/src/main/java/org/lifetimer/app)，项目只有一个 Android 应用模块。
+
+| 修改目标 | 入口和回归重点 |
+| --- | --- |
+| 界面与编辑 | MainActivity.kt、Pages.kt、Forms.kt。先用虚构人物走通 README 的高考示例。编辑页旋转恢复要覆盖输入值和未保存状态 |
+| 持久化 | Store.kt 中的 LifeViewModel、Snapshot、LifeStore 和 LifeDb。检查 saveProfile、saveEvent、setState 事务。自动节点不能重复生成、覆盖手动校正或复活已移除节点 |
+| 数据结构 | Room v1 含 Profile、Category、Moment、Entry、Statistic。变更时保留 [v1 schema](app/schemas/org.lifetimer.app.LifeDb/1.json)，新增迁移和旧库升级测试，避免破坏性重建 |
+| 时间与公式 | CalendarEngine.java 和 Expression.java。区分自然日与精确时刻，保留估算精度、时区和相对依赖校验。公式只允许受限表达式 |
+| 导出与分享 | Archive.kt 写 ZIP，Poster.kt 生成分享图。ZIP 包含人物、回收站和原图，可能带定位元数据。海报不应泄露这些信息 |
+| 测试 | [普通测试](app/src/test/java/org/lifetimer/app)覆盖日历、依赖、公式和归档。[StorageTest.kt](app/src/simulation/java/org/lifetimer/app/StorageTest.kt)覆盖模拟启动与 Room 重开 |
+
+## 下一次开发建议
+
+### 先补齐离线验收
+
+按 [真机清单](VERIFICATION.md#真机回归清单) 执行。用虚构孩子档案生成高考，手动校正考试日，添加提前 100 天的里程碑，修改生日和考试日，分别检查校正保留与联动重算。写入带图手记，在飞行模式下强停、重开并导出，核对正文、附件和回收站。记录设备、Android 版本、提交、通过项与失败复现步骤。没有真机时保留未验证标记。
+
+### 可独立提交的 M3 第一步
+
+目标是让现有导出文件可以被安全识别和预览。先实现纯 Kotlin 只读解析与测试，不申请目录权限、不写 Room、不连接真实 Vault。
+
+1. 从 ArchiveTest.kt 和 Archive.kt 生成虚构事件样本，对照方案第 5.2 节。核对实际导出的字段、类型及空值，尤其是 lt_id、lt_type、lt_precision、lt_people、lt_anchor 与 lt_parent。以稳定 ID 关联，不能依赖文件名。
+2. 分开返回可识别记录、忽略的普通笔记和待处理问题。重复 ID、非法日期、未知高版本、声明类型却缺少 ID 的记录要可定位。保留未知属性、正文和双链，禁止静默改写。
+3. 验收时覆盖中文与引号、改名仍识别、相对日期、重复 ID、未来版本及普通笔记。重复扫描结果一致，源文件字节不变，现有测试继续通过。
+4. 之后接入 Android 系统目录选择器及持久授权，仅在独立测试子目录做只读预扫描和差异预览。用户确认后再写。用共同基线、本机和目录三方比较，冲突保留双方，写失败不推进基线。空目录、断网或授权失效不得触发删除。
+5. 用测试目录验证手机与 Mac 双向传播、并发修改和恢复后，再推进 M4。同一知识库同一手机只启用一种同步路径。不直接操作 LiveSync 数据库，不改既有知识库规则、插件配置和无关笔记。
+
+每次交接更新本文的基线、已验证结果、尚未解决的问题及下一项可验收任务。测试记录放入 VERIFICATION.md，用户可见变化写入 README。不要提交调试密钥、个人数据、真实照片或本机 SDK 路径。
