@@ -1,0 +1,121 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>人生计时器 · 交互原型</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eaece5;color:#163f3b;font:15px/1.65 system-ui,"Noto Sans CJK SC",sans-serif;display:flex;justify-content:center;align-items:center;gap:clamp(44px,9vw,165px);min-height:100vh;min-height:100dvh}main{width:min(410px,44vh);border-radius:38px;overflow:hidden;box-shadow:0 0 0 8px #203633,0 0 0 10px #94a39f,0 28px 60px #17383136;position:relative;background:#faf9f4;touch-action:pan-y;user-select:none}svg{display:block;width:100%;height:auto}svg text{font-family:"Noto Sans CJK SC","PingFang SC",sans-serif}svg .serif,h1{font-family:"Noto Serif CJK SC","Songti SC",serif}svg .number{font-family:Georgia,"Times New Roman","Liberation Serif",serif}g[role]{cursor:pointer;outline:none}g[role]:focus-visible rect:first-child{stroke:#bf7149;stroke-width:2}g[role]:active{opacity:.65}aside{width:315px}h1{letter-spacing:3px;font-size:38px;font-weight:500;margin:12px 0 6px}small{font:12px/1.8 system-ui;letter-spacing:2px;color:#617770}aside p{margin:0 0 26px;color:#536c65}button,input,select,textarea{font:inherit;color:inherit;border:none}button{cursor:pointer}aside button{display:flex;gap:18px;width:100%;background:none;padding:15px 0;border-top:1px solid #ced5cc;align-items:center;text-align:left}aside button:hover,aside button:focus{color:#b65736}aside b{font:italic 18px Georgia;color:#aa6644}aside footer{font-size:12px;color:#59716b;margin-top:25px}dialog{width:min(352px,95vw);color:inherit;border:none;border-radius:24px;background:#faf9f4;padding:23px;box-shadow:0 20px 70px #11373140}dialog::backdrop{background:#112f2f66}h2{font-size:21px;margin:0 0 12px}dialog label{display:block;margin:10px 0}input,textarea,select{width:100%;padding:9px 11px;border-radius:8px;background:#e9eee7}dialog button{border-radius:25px;background:#184f48;color:white;padding:10px 18px;margin:8px 8px 0 0}dialog button:last-child{background:transparent;color:inherit}dialog p{font-size:13px;color:#55726a}dialog output{display:block;font-size:22px} @media(max-width:760px){aside{display:none}main{width:min(100vw,48.75vh);width:min(100vw,48.75dvh);border-radius:0;box-shadow:none}body{background:#f8f8f2}}@media(max-height:610px) and (min-width:761px){main{width:315px;margin:22px 0}}
+</style>
+<aside><small>LIFE TIMER　 /　ANDROID</small><h1>人生计时器</h1><p>左右滑动切换事件，轻触数字切换单位。<br>点开一段时光，看看沿途留下的记录。</p>
+<button onclick="home(0,0)"><b>01</b> 时光　·　距离高考还有 153 天</button>
+<button onclick="detail(0)"><b>02</b> 事件　·　里程碑与图文记录</button>
+<button onclick="life()"><b>03</b> 人生　·　周历与自定义统计</button>
+<button onclick="trail()"><b>04</b> 足迹　·　沿时间回看</button>
+<button onclick="sync()"><b>05</b> 同步　·　本地目录与远程网关</button>
+<footer>交互原型　/　演示日期 2027.01.05<br>仅使用虚构示例。刷新即还原，不连接个人知识库。</footer></aside>
+<main id="app" aria-label="人生计时器"></main><dialog id="modal"></dialog>
+<script>
+const app=document.getElementById('app'), modal=document.getElementById('modal'),ink='#183e3b',muted='#53706a',accent='#b35935',light='#fffaf0',paper='#faf9f4',now='2027-01-05';
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const t=(x,y,v,z=15,c=ink,a='middle',cl='',w=400,extra='')=>`<text x="${x}" y="${y}" font-size="${z}" fill="${c}" text-anchor="${a}" class="${cl}" font-weight="${w}" ${extra}>${esc(v)}</text>`;
+const l=(x,y,v,z,c,cl,w)=>t(x,y,v,z,c,'start',cl,w),r=(x,y,v,z,c,cl,w)=>t(x,y,v,z,c,'end',cl,w);
+const box=(x,y,w,h,c=paper,rd=0)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rd}" fill="${c}"/>`;
+const path=(d,c=ink,w=1.5,f='none')=>`<path d="${d}" fill="${f}" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const dot=(x,y,rad,c)=>`<circle cx="${x}" cy="${y}" r="${rad}" fill="${c}"/>`;
+const icons={clock:'M12 2a10 10 0 1 0 .01 0M12 6v6l4 2',life:'M2 18h20M5 21h14M4 15a8 8 0 0 1 16 0M12 1v2M2 5l2 2M22 5l-2 2M9 13l3-3 3 3',trail:'M5 21a3 3 0 1 0 0-6 3 3 0 1 0 0 6M8 18h10a4 4 0 1 0 0-8H7a4 4 0 0 1 0-8h8M14 5l3-3',me:'M12 3a4.5 4.5 0 1 0 .01 0M3 21a9 7 0 0 1 18 0',add:'M12 4v16M4 12h16',back:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',share:'M5 9H3v12h18V9h-2M12 15V2M7 7l5-5 5 5',list:'M8 5h13M8 12h13M8 19h13M3 5h.2M3 12h.2M3 19h.2',check:'M4 12l6 6L20 6',edit:'M4 16L17 3l4 4L8 20l-5 1zM14 6l4 4',calendar:'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4'};
+const ic=(k,x,y,c=ink,z=21)=>`<g transform="translate(${x-z/2} ${y-z/2}) scale(${z/24})">${path(icons[k],c,1.7)}</g>`;
+const hit=(x,y,w,h,action,label,face='')=>`<g role="button" tabindex="0" aria-label="${esc(label)}" onclick="${action}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();${action}}">${box(x,y,w,h,'transparent',6)}${face}</g>`;
+const btn=(x,y,w,label,action,c=ink)=>hit(x,y,w,46,action,label,box(x,y,w,46,c,23)+t(x+w/2,y+29,label,15,light));
+const palettes=[['#daeae7','#fff2dd','#ffb373','#ced6c7','#99b8b0','#598781','#285953','#97bab2','#173e3c'],['#d5e6ed','#fff6dc','#ffbd6e','#c7d4cf','#8faeb6','#537d8b','#294e61','#7da4b4','#193747'],['#f3decd','#fff0cd','#f2925c','#dec5a2','#bf977e','#926b5c','#704c40','#d7aa83','#452f2a']];
+function lake(k=0){
+ const p=palettes[k],G=(name,stops)=>`<linearGradient id="${name}" x1="0%" y1="0%" x2="0%" y2="100%">${stops.map(([i,c])=>`<stop offset="${i}" stop-color="${c}"/>`).join('')}</linearGradient>`;
+ let seed=607+k*38;function random(){seed=(seed*16807)%2147483647;return seed/2147483647}
+ let s='<defs>'+G('sky',[[0,p[0]],[.81,p[1]],[1,'#ffdfad']])+G('water',[[0,p[7]],[.46,p[6]],[1,p[8]]])+'</defs>'+box(0,0,390,503,'url(#sky)')+dot(271,407,34,p[2]);
+ for(let j=0;j<3;j++)s+=`<g transform="translate(${77+j*23} ${397-[0,18,11][j]}) scale(${[.78,.95,.55][j]})">${path('M-10 -3 Q-4 -3 0 2 Q4 -5 10 -6',p[6],1.4)}</g>`;
+ function hill(xs,y,col,trees){
+ let d='M0 '+y,forest='';
+ for(let i=0;i<=390;i+=2){let n=Math.min(5,Math.floor(i/65)),u=(i-65*n)/65,b=xs[n]*(1-u)+xs[n+1]*u +Math.sin(i*.05+k)*3+Math.sin(i*.15)*1.4+random()*2;
+ b=Math.min(b,y);d+=' L'+i+' '+b.toFixed(1);if(trees && b<y-3){let h=(random()**3*19+3)*trees;forest+=`M${i-3} ${b+2}l3 -${h}l3 ${h}Z`}}
+ return path(d+' L390 '+y+'Z','none',0,col)+(forest?path(forest,'none',0,col):'')}
+ s+=hill([400,427,453,433,452,425,400],501,p[3],0)+hill([432,444,469,465,437,443,423],501,p[4],0)+hill([441,457,469,490,477,456,435],497,p[5],.35)+box(0,497,390,303,'url(#water)');
+ for(let i=0;i<340;i++){let y=498+Math.pow(random(),2)*125,x=i%3?random()*390:271+(random()-.5)*(y-400)*.6;s+=`<g opacity="${(.08+random()*.36).toFixed(2)}">${box(x,y,random()*20+1,random()*1.1+.2,i%3?p[1]:'#ffdf9a',1)}</g>`}
+ s+=hill([453,482,497,509,519,519,519],507,p[6],1)+hill([523,523,523,523,508,491,467],514,p[6],.82);
+ s+=path('M189 551 l37 0 -6 5 -24 0Z','none',0,p[8])+path('M209 548v-43l-17 43z','none',0,'#fff6e0')+path('M212 548v-34l11 34z','none',0,'#e9bb86')+path('M196 561h25m-21 4h13m-5 4h8',p[7],1);
+ return s
+}
+let events=[
+ {name:'孩子高考',date:'2027-06-07',category:'教育',person:'孩子',start:'2024-09-01',desc:'高中时光',note:'晚上散步时，聊起了想去的大学。',tone:0},
+ {name:'全家去看海',date:'2027-07-10',category:'旅行',person:'全家',start:'2027-01-01',desc:'旅行筹备',note:'留一整天，什么也不赶。',tone:1},
+ {name:'退休',date:'2044',category:'事业',person:'我',note:'想学木工，也想多走走。',tone:2},
+ {name:'我们结婚',date:'2010-09-23',category:'爱情',person:'我和爱人',note:'那天的桂花开得正好。',tone:2},
+ {name:'初次相遇',date:'2008-05-18',category:'爱情',person:'我和爱人',note:'在图书馆借了同一本书。',tone:1}];
+let page='',past=0,id=0,route=0,person=0;
+const isPast=d=>d.length!==4&&d<now;const days=d=>Math.round((Date.parse(d)-Date.parse(now))/86400000),list=()=>events.map((e,i)=>i).filter(i=>!events[i].cancelled&&+isPast(events[i].date)==past);
+function render(content,nav=-1){
+ if(nav>=0){content+=box(0,722,390,78,paper);['时光','人生','足迹','我的'].forEach((a,i)=>{let x=48.75+i*97.5,c=i==nav?ink:'#71847e';content+=hit(x-48,722,96,75,['home()','life()','trail()','me()'][i],a,(i==nav?box(x-23,730,46,30,'#dcebe1',16):'')+ic(['clock','life','trail','me'][i],x,745,c,21)+t(x,780,a,12,c))})}
+ app.innerHTML='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 800">'+box(0,0,390,800)+content+'</svg>';
+}
+function home(tab=past,i){
+ page='home';past=tab;let ids=list();if(!ids.length){render(hit(20,22,350,57,'home('+(1-past)+')','切换版面',t(195,58,past?'过去　 /　 查看未来':'未来　 /　 查看过去',16))+t(195,365,past?'还没有过去的事件':'还没有未来的事件',22,ink,'middle','serif')+btn(95,417,200,'新建事件','edit(-1)'),0);return}id=i??(ids.includes(id)?id:ids[0]);let e=events[id],j=ids.indexOf(id),rough=e.date.length==4,pending=rough&&e.date<now.slice(0,4),n=rough?Math.abs(+e.date-2027):Math.abs(days(e.date)),week=e.week&&!rough,txt=week?Math.floor(n/7)+' 周 '+n%7:n;
+ let a=lake(e.tone)+hit(10,21,52,50,'picker()','全部事件',ic('list',36,46))+hit(328,21,52,50,'edit(-1)','新建事件',ic('add',354,46,ink,25));
+ for(let b=0;b<2;b++){let x=195+(b? -39:39);a+=hit(x-35,17,70,60,'home('+b+')',b?'过去':'未来',t(x,52,b?'过去':'未来',18,b==past?ink:muted,'middle','',b==past?650:400)+(b==past?box(x-10,63,20,3,accent,2):''))}
+ let title=pending?e.name+' · 等待确认':past?e.name+(rough?'约过去':'至今'):rough&&n===0?e.name+'预计在今年':n===0?'今天是'+e.name:'距离'+e.name+(rough?'约还有':'还有');
+ a+=hit(10,109,370,68,'detail()','查看事件',t(195,151,title,Math.min(23,338/title.length),ink,'middle','serif',500));
+ let size=week?(n>699?43:54):n>9999?84:n>999?100:136;
+ a+=hit(5,178,380,140,pending?'resolveEvent()':rough?'detail()':'cycle()','切换计时单位',pending?t(195,261,'已到预估年份',29,ink,'middle','serif'):t(182,week?270:287,txt,size,ink,'middle',week?'serif':'number')+l(week?(n>699?310:287):Math.min(342,190+size*String(n).length*.25),week?268:283,rough?'年':'天',21,ink,'serif'));
+ a+=hit(60,305,270,56,pending?'resolveEvent()':'edit()','校正时间',t(195,336,pending?e.date+'  ·  点击处理':rough?'预计 '+e.date+' 年  ·  可校正':e.date.replaceAll('-','  /  ')+'    ·    '+e.category,14,muted));
+ if(e.start&&e.start<e.date){let val=Math.max(0,Math.min(1,-days(e.start)/(days(e.date)-days(e.start))));a+=l(33,625,e.desc,13,light)+r(357,625,(100*val).toFixed(1)+'%',14,light)+box(33,639,324,3,'#779990',2)+box(33,639,324*val,3,'#ffdea5',2)+dot(33+324*val,640.5,4,'#ffdea5')}
+ else a+=t(195,634,e.note.slice(0,20),16,light,'middle','serif');
+ a+=hit(0,365,390,290,'detail()','打开事件详情')+hit(17,659,120,54,'detail()','事件详情',l(33,691,'事件详情',14,light)+ic('next',103,686,light,15))+hit(312,659,65,54,'poster()','分享海报',ic('share',344,686,light));
+ if(ids.length<=9)ids.forEach((v,h)=>{let x=195+(h-(ids.length-1)/2)*17;a+=hit(x-8,667,16,40,'home(past,'+v+')','切换到'+events[v].name,dot(x,686,h===j?4:2.7,h===j?light:'#ffffff80'))});else a+=t(195,691,(j+1)+' / '+ids.length,12,light);
+ render(a,0)
+}
+function move(n){if(page!='home'||modal.open)return;let q=list();if(!q.length)return;home(past,q[(q.indexOf(id)+n+q.length)%q.length])}
+function resolveEvent(){modalForm('预估时间已过','<select name="r"><option>填写实际日期</option><option>延期或修正</option><option>取消该事件</option></select><p>填入实际日期时，请选择确定日期。原型中取消的事件可在全部事件里重新打开。</p>',f=>{if(f.get('r')==='取消该事件'){events[id].cancelled=true;home()}else edit()},'继续')}
+function cycle(){events[id].week=!events[id].week;home()}
+let px,py;app.onpointerdown=e=>{px=e.clientX;py=e.clientY;if(e.target.setPointerCapture)e.target.setPointerCapture(e.pointerId)};app.onpointerup=e=>{if(Math.abs(px-e.clientX)>45&&Math.abs(e.clientY-py)<65&&page=='home'){move(Math.sign(px-e.clientX));px=null}};app.addEventListener('click',e=>{if(px===null){e.stopPropagation();px=undefined}},true);
+document.onkeydown=e=>{if(modal.open)return;if(e.key=='ArrowRight')move(1);if(e.key=='ArrowLeft')move(-1);if(e.key=='Escape')home()};
+const topbar=(title,back='home()')=>hit(9,15,50,53,back,'返回',ic('back',33,42))+t(195,48,title,17,ink,'middle','',600);
+function row(y,label,value,action){return hit(20,y,350,62,action,label,l(29,y+38,label,16)+r(337,y+38,value,13,muted)+ic('next',356,y+33,muted,16)+box(27,y+61,336,1,'#dde4da'))}
+function thumb(x,y,w,h,k){return `<svg x="${x}" y="${y}" width="${w}" height="${h}" viewBox="0 350 390 266" preserveAspectRatio="xMidYMid slice">${lake(k).replaceAll('sky','sky'+x+y).replaceAll('water','water'+x+y)}</svg>`}
+function detail(i=id){
+ page='detail';id=i;let e=events[i];past=+isPast(e.date);let a=topbar('事件详情')+hit(330,14,53,52,'edit()','编辑',ic('edit',352,42))+thumb(0,78,390,160,e.tone)+l(25,282,e.name,25,ink,'serif',600)+l(25,313,e.date.replaceAll('-','.')+'　/　'+e.category+'　/　'+e.person,14,muted);
+ a+=l(25,367,'里程碑',18,ink,'',600)+hit(292,332,77,48,'milestone()','添加里程碑',r(362,366,'＋ 添加',14,accent));
+ let marks=e.marks??(i===0?[['百日誓师','2027-02-27'],['高考首日',e.date]]:[]);
+ marks.slice(0,2).forEach(([m,d],j)=>{let y=400+45*j,v=days(d);a+=dot(32,y,4,accent)+l(50,y+5,m,15)+r(362,y+5,d.slice(5).replace('-','.')+'   ·   '+(v>0?'还有 '+v+' 天':v===0?'今天':'已过 '+(-v)+' 天'),13,muted)});
+ if(!marks.length)a+=l(26,414,'添加下一个值得记住的日子。',14,muted);
+ a+=box(26,478,338,1,'#d6dfd8')+l(25,520,'时光记录',18,ink,'',600)+r(362,519,'01.05  演示',13,muted)+l(25,555,e.note.slice(0,21),15)+thumb(25,581,161,94,e.tone)+thumb(197,581,165,94,(e.tone+1)%3);
+ render(a+btn(25,713,207,'写一条记录','record()')+btn(243,713,121,'分享海报','poster()','#496962'))
+}
+function modalForm(title,fields,save,ok='保存演示'){
+ modal.innerHTML='<form><h2>'+title+'</h2>'+fields+'<p>演示数据仅在本次预览中保留。</p><button type="submit">'+ok+'</button><button type="button" onclick="modal.close()">关闭</button></form>';
+ modal.querySelector('form').onsubmit=ev=>{ev.preventDefault();let f=new FormData(ev.target);modal.close();save(f)};modal.showModal()
+}
+function picker(){modalForm('全部事件','<label>选择要查看的时光<select name="i">'+events.map((e,j)=>'<option value="'+j+'" '+(id===j?'selected':'')+'>'+esc(e.name)+'　·　'+e.date+'</option>').join('')+'</select></label><p>左右滑动翻页，轻触数字切换天与周。点击日期可以校正时间。</p>',f=>{let i=+f.get('i');events[i].cancelled=false;home(+isPast(events[i].date),i)},'查看')}
+function edit(i=id){let e=events[i]||{};modalForm(i<0?'新建事件':'校正事件','<label>名称<input name="n" required maxlength="10" value="'+esc(e.name||'')+'"></label><label>日期<input type="date" name="d" required value="'+(e.date?.length==4?e.date+'-01-01':e.date||'2027-05-01')+'"></label><label>日期精度<select name="kind"><option>确定日期</option><option '+(e.date?.length==4?'selected':'')+'>仅预估年份</option></select></label><p>原型演示两种精度，完整规则见方案。</p>',f=>{let d=f.get('d'),year=f.get('kind')==='仅预估年份';if(year)d=d.slice(0,4);let v={category:'其他',tone:0,person:'我',note:'还没有记录',...e,name:f.get('n'),date:d,week:false};if(year||v.start>=d||d<now)v.start=null;if(i<0)i=events.length;events[i]=v;home(+isPast(d),i)})}
+function record(){modalForm('写一条记录','<textarea required name="n" rows="4" maxlength="21" placeholder="今天，想记住什么？"></textarea><p>原型只预览最近一条文字和示意图。</p>',f=>{events[id].note=f.get('n');detail()})}
+function milestone(){modalForm('添加里程碑','<input required name="n" maxlength="8" placeholder="里程碑名称"><label>日期<input required name="d" type="date" value="2027-02-27"></label>',f=>{let e=events[id];e.marks=[[f.get('n'),f.get('d')],...(e.marks??(id===0?[['百日誓师','2027-02-27'],['高考首日',e.date]]:[]))];detail()})}
+function heading(title,hint){return l(25,60,title,29,ink,'serif',600)+l(26,92,hint,14,muted)}
+const people=[['我','1984-01-04'],['爱人','1985-08-02'],['孩子','2009-05-15']];let stat=[2,12,0];
+function life(){
+ page='life';let [who,birth]=people[person],n=-days(birth),weeks=Math.floor(n/7);
+ let a=heading('人生周历','从 '+birth.replaceAll('-','.')+' 到今天')+hit(278,23,92,50,'choose()','切换人物',box(281,27,85,40,'#e3ece4',20)+t(315,53,who,14)+ic('next',350,47,ink,15));
+ a+=l(24,157,weeks.toLocaleString('en-US'),51,ink,'number')+l(156,154,'周',18)+r(361,155,'已走过 '+n.toLocaleString('en-US')+' 天',14,muted);
+ for(let j=0;j<52*50;j++){let x=27+6.5*(j%52),y=187+6.5*Math.floor(j/52);a+=box(x,y,4.8,4.8,j<weeks?'#42776c':j===weeks?accent:'#e1e6dc',1)}
+ a+=hit(23,181,345,334,'weekNote()','查看本周')+dot(31,539,4,'#42776c')+l(41,544,'走过的周',12,muted)+dot(126,539,4,accent)+l(136,544,'本周',12,muted)+r(360,544,'每行 52 周',12,muted);
+ a+=hit(23,571,344,117,'stats()','编辑统计',box(23,571,344,117,'#eee9db',19)+l(42,606,'每月一起散步 '+stat[0]+' 次',15)+l(42,656,'未来 '+stat[1]+' 个月约 '+(stat[0]*stat[1]-stat[2])+' 次',20,ink,'serif',600)+ic('edit',335,601,muted));
+ render(a,1)
+}
+function weekNote(){modalForm('这一周','<p>从生日算起，每七天是一格。这里展示前 2,600 周，空白格仅用于排版。寿命预估保持关闭。</p>',()=>trail(),'看足迹')}
+function stats(){modalForm('自定义统计','<label>每月散步次数<input type="number" min="0" max="99" required name="a" value="'+stat[0]+'"></label><label>月数<input type="number" min="1" max="99" required name="b" value="'+stat[1]+'"></label><label>预计取消次数<input type="number" min="0" max="9801" required name="c" value="'+stat[2]+'"></label><p>每月次数 × 月数 − 预计取消次数</p><p>原型可改参数，正式版支持自定义公式。</p>',f=>{stat=[+f.get('a'),+f.get('b'),Math.min(+f.get('c'),f.get('a')*f.get('b'))];life()})}
+function choose(){modalForm('切换人物','<select name="p">'+people.map(([p],i)=>'<option value="'+i+'" '+(i===person?'selected':'')+'>'+p+'</option>').join('')+'</select>',f=>{person=+f.get('p');life()},'查看周历')}
+function trail(){page='trail';let a=heading('足迹','沿着时间，回看我们走过的日子。')+path('M37 139V652','#cbd9d0',1);[0,3,4].forEach((v,i)=>{let e=events[v],y=149+i*188;a+=hit(21,y-23,344,182,'detail('+v+')',e.name,dot(37,y-3,6,paper)+dot(37,y-3,4,i?muted:accent)+l(60,y,i?e.date.replaceAll('-','.'): '2027.01.05　·　备考手记',13,muted)+l(60,y+35,e.name,19,ink,'serif',600)+l(60,y+62,e.note.slice(0,19),14,muted)+thumb(60,y+77,302,75,e.tone))});render(a,2)}
+function me(){page='me';render(heading('我的','个人与家庭档案')+people.map(([p,b],i)=>row(114+62*i,p,b.replaceAll('-','.'),'profile('+i+')')).join('')+l(27,359,'偏好设置',14,muted)+row(379,'事件分类','10 个分类','cats()')+row(441,'寿命预估','默认关闭','estimate()')+row(503,'Obsidian 同步',route?'远程网关':'本地目录','sync()')+row(565,'关于人生计时器','设计预览','about()')+t(195,684,'仅供预览  ·  未连接知识库',13,muted),3)}
+function profile(i){modalForm('人物档案 · '+people[i][0],'<label>出生日期<input type="date" name="d" value="'+people[i][1]+'" required min="1978-01-05" max="'+now+'"></label><p>此处演示修改生日后周历的变化。自动生成的节点与手动校正的日期将在正式版分开管理。</p>',f=>{people[i][1]=f.get('d');person=i;life()},'查看周历')}
+function cats(){modalForm('事件分类','<p>生命　亲情　爱情　教育　事业</p><p>健康　财富　旅行　梦想　其他</p><p>正式版可新增、改名和删除分类。</p>',()=>{},'知道了')}
+function estimate(){modalForm('寿命预估 · 已关闭','<p>正式版可按人物单独开启，选择自定年龄或查看统计参考。未开启时不生成生命终点，也不显示剩余寿命。</p>',()=>{},'保持关闭')}
+function about(){modalForm('人生计时器','<p>Android 交互原型 · 2027 年 1 月 5 日</p><p>在时光页左右滑动或按方向键切换，点数字切换单位，点日期更正事件。示例日期和档案均为虚构。</p>',()=>{},'知道了')}
+function sync(){page='sync';let a=topbar('Obsidian 同步','me()')+l(25,119,'选择一种连接方式',23,ink,'serif',600)+l(25,152,'同一个知识库，每台手机只启用一条路径。',14,muted);
+ ['手机本地目录','Mac mini 远程网关'].forEach((v,i)=>{let y=185+133*i;a+=hit(22,y,346,117,'route='+i+';sync()',v,box(22,y,346,117,route===i?'#dfebe1':'#efefe9',19)+l(42,y+39,v,17,ink,'',600)+l(42,y+75,i?'通过网关访问 Mac 上指定的笔记目录。':'由手机上的 LiveSync 负责跨设备同步。',13,muted)+dot(334,y+33,12,route===i?ink:'#d4dcd4')+(route===i?ic('check',334,y+33,light,16):''))});
+ a+=l(25,491,'同步范围',14,muted)+l(25,530,'个人知识库 / 人生计时器 /',18)+l(25,571,'人物、事件、里程碑、记录、图片和偏好',14,muted)+l(25,597,'仅访问指定目录。冲突时保留双方版本。',14,muted)+btn(25,668,340,'预览首次同步','review()')+t(195,752,'模拟演示，不会读写文件或连接网关。',13,muted);
+ render(a)}
+function review(){modalForm('首次同步预览','<p>演示路径　'+(route?'Mac mini 网关':'本地目录')+'</p><p>拟新增 '+events.length+' 个事件，3 份人物档案。<br>发现 1 处日期冲突，将保留两个版本。</p><p>手机　6 月 7 日<br>笔记　6 月 8 日</p><p>正式版可逐项选择，未解决时暂停该条写入。</p>',()=>{},'保留双方')}
+function poster(){page='poster';let e=events[id],rough=e.date.length===4;let a=topbar('分享预览','detail()')+'<g transform="translate(58 90) scale(.70)">'+lake(e.tone)+t(195,143,e.name,31,ink,'middle','serif')+t(195,210,rough?'预计':past?'已经过去':'还有',19)+t(195,303,rough?e.date+' 年':Math.abs(days(e.date))+' 天',63,ink,'middle','serif')+t(195,714,'人生计时器',18,light,'middle','serif')+t(195,754,'2027.01.05',15,light)+'</g>';render(a+t(195,688,'仅预览标题与时间，不包含手记或人物档案。',13,muted)+btn(55,713,280,'返回事件','detail()'))}
+home()
+</script></html>

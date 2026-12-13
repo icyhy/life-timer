@@ -1,0 +1,63 @@
+package org.lifetimer.app
+
+import androidx.room.Room
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk=[28])
+class StorageTest {
+    private val context get()=RuntimeEnvironment.getApplication()
+    private fun open()=Room.databaseBuilder(context,LifeDb::class.java,"integration.db")
+        .allowMainThreadQueries().build()
+
+    @Test fun correctedDatesAndTrashSurviveReopening() = runBlocking {
+        val person=Profile(name="小林",birth="2009-05-15",relation="孩子",zone="Asia/Shanghai")
+        context.deleteDatabase("integration.db")
+        val first=open()
+        try {
+            val store=LifeStore(first)
+            store.initialize()
+            val count=store.saveProfile(person)
+            assertTrue(count>=10)
+            assertEquals(0,store.saveProfile(person))
+            val rows=first.dao().all()
+            assertEquals(count,rows.size)
+            val exam=rows.single { it.template=="school:12" }
+            assertEquals("2027",exam.value)
+            val fixed=exam.copy(kind="日期",value="2027-06-07",estimated=false,corrected=true)
+            store.saveEvent(fixed)
+            store.setState(rows.single { it.template=="hundred" },"deleted")
+            store.record(Entry(momentId=exam.id,date="2026-12-13",body="一起散步"))
+            store.saveProfile(person.copy(birth="2010-05-12"))
+        } finally { first.close() }
+        val second=open()
+        try {
+            val store=LifeStore(second)
+            store.initialize()
+            val data=store.state.first()
+            val exam=data.events.single { it.template=="school:12" }
+            assertEquals("2027-06-07",data.target(exam).label)
+            assertFalse(data.target(exam).estimate)
+            assertEquals("deleted",data.events.single { it.template=="hundred" }.state)
+            assertEquals("2010-05-12",data.events.single { it.template=="birth" }.value)
+            assertEquals("一起散步",data.entries.single().body)
+            assertEquals(10,data.tags.size)
+            store.dropCategory(data.tags.single { it.id=="教育" })
+            assertEquals("",second.dao().all().single { it.id==exam.id }.category)
+        } finally { second.close() }
+    }
+
+    @Test fun launchActivity() {
+        val controller=Robolectric.buildActivity(MainActivity::class.java).setup()
+        assertFalse(controller.get().isFinishing)
+        controller.pause().stop().destroy()
+    }
+}

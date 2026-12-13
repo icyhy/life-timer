@@ -1,0 +1,295 @@
+package org.lifetimer.app
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import java.time.*
+import kotlinx.coroutines.delay
+import org.lifetimer.app.CalendarEngine.Phase
+import kotlin.math.*
+
+val Ink=Color(0xFF193F3B)
+val Mist=Color(0xFFDDEDE5)
+val Paper=Color(0xFFFAF9F4)
+val Ember=Color(0xFFA94F31)
+val Quiet=Color(0xFF4A6963)
+val colors=lightColorScheme(primary=Ink, secondary=Ember, background=Paper, surface=Paper,
+    onSurface=Ink, onBackground=Ink, secondaryContainer=Mist, onSecondaryContainer=Ink)
+
+class MainActivity : ComponentActivity() {
+    private val model: LifeViewModel by viewModels()
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent { MaterialTheme(colorScheme=colors) { LifeTimer(model) } }
+    }
+}
+
+data class Dated(val moment: Moment, val target: CalendarEngine.Target, val phase: Phase)
+data class Editor(val event: Moment?=null,val person: Profile?=null)
+val pages = listOf("时光","人生","足迹","我的")
+
+@Composable
+fun LifeTimer(vm: LifeViewModel) {
+    val data by vm.snapshot.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var past by rememberSaveable { mutableStateOf(false) }
+    var focus by rememberSaveable { mutableStateOf("") }
+    var opened by rememberSaveable { mutableStateOf("") }
+    var listing by rememberSaveable { mutableStateOf(false) }
+    var editor by remember { mutableStateOf<Editor?>(null) }
+    var now by remember { mutableStateOf(Instant.now()) }
+    val lifecycle=LocalLifecycleOwner.current.lifecycle
+    val snackbar=remember { SnackbarHostState() }
+    LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
+    val dated = remember(data,now.epochSecond/60) {
+        data.events.filter { it.state=="active" }.mapNotNull { m ->
+            runCatching { data.target(m) }.getOrNull()?.let { Dated(m,it,it.phase(now)) }
+        }
+    }
+    val seconds = dated.any { it.target.instant!=null }
+    LaunchedEffect(lifecycle, seconds) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                now=Instant.now()
+                val tick=if(seconds) 1000L else 60000L
+                delay(tick-System.currentTimeMillis()%tick+10L)
+            }
+        }
+    }
+    val events=if (seconds) dated.map { it.copy(phase=it.target.phase(now)) } else dated
+    val current=events.find { it.moment.id==opened }
+    LaunchedEffect(data.events) {
+        if (data.events.isNotEmpty() && focus.isEmpty()) {
+            val first=events.find { it.moment.pinned } ?: events.find { it.phase!=Phase.PAST } ?: events.firstOrNull()
+            if (first!=null) {
+                past=first.phase==Phase.PAST
+                focus=first.moment.id.takeIf { first.moment.pinned } ?: "_"
+            }
+        }
+    }
+    fun show(m: Moment) {
+        focus=m.id
+        past=data.target(m).phase(Instant.now())==Phase.PAST
+        listing=false
+        tab=0
+    }
+    fun select(m: Moment) { opened=m.id; listing=false }
+    fun edit(m: Moment) { editor=Editor(event=m) }
+    fun close() {
+        when {
+            editor!=null -> editor=null
+            listing -> listing=false
+            opened.isNotEmpty() -> opened=""
+            else -> tab=0
+        }
+    }
+    val overlay=editor!=null || listing || current!=null
+    BackHandler(overlay || tab!=0) { close() }
+    Scaffold(contentWindowInsets=WindowInsets.safeDrawing,
+        snackbarHost={SnackbarHost(snackbar)},
+        bottomBar={
+            if (!overlay) NavigationBar(containerColor=Paper,tonalElevation=0.dp) {
+                pages.forEachIndexed { i,name ->
+                    NavigationBarItem(selected=tab==i,onClick={tab=i},label={Text(name)},icon={
+                        Canvas(Modifier.size(24.dp)) { navIcon(i,if(tab==i) Ink else Quiet) }
+                    })
+                }
+            }
+        }
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding).imePadding()) {
+            val e=editor
+            when {
+                e?.person!=null -> ProfileForm(e.person,vm,::close)
+                e?.event!=null -> EventForm(e.event,data,vm,::close) { saved ->
+                    editor=null
+                    if (saved.parent.isNotEmpty()) {
+                        opened=saved.parent
+                    } else {
+                        opened=""; show(saved)
+                    }
+                }
+                listing -> EventList(events,data,::close,{ show(it) }) { edit(Moment()) }
+                current!=null -> Detail(current,data,vm,::close,::edit,::select)
+                tab==0 -> ClockPage(events,data,past,focus,now,
+                    { past=it; focus="_" },{ focus=it },{ listing=true },::edit,::select,vm)
+                tab==1 -> Weeks(data,vm) { editor=Editor(person=Profile()) }
+                tab==2 -> Timeline(events,data,::select)
+                else -> Settings(data,vm) { editor=Editor(person=it) }
+            }
+        }
+    }
+}
+
+fun DrawScope.navIcon(i:Int,c:Color) {
+    val w=size.width; val stroke=androidx.compose.ui.graphics.drawscope.Stroke(w*.067f)
+    fun line(x:Float,y:Float,a:Float,b:Float)=drawLine(c,Offset(x*w,y*w),Offset(a*w,b*w),stroke.width,StrokeCap.Round)
+    when(i) {
+        0 -> { drawCircle(c,w*.42f,style=stroke);line(.5f,.25f,.5f,.51f);line(.5f,.51f,.69f,.65f) }
+        1 -> { drawArc(c,180f,180f,false,Offset(w*.15f,w*.28f),Size(.7f*w,.7f*w),style=stroke)
+            line(.08f,.68f,.92f,.68f);line(.23f,.86f,.77f,.86f);line(.5f,.04f,.5f,.12f) }
+        2 -> { drawCircle(c,w*.11f,Offset(.2f*w,.77f*w),style=stroke)
+            line(.31f,.77f,.72f,.77f);drawArc(c,-90f,180f,false,Offset(w*.57f,w*.47f),Size(w*.3f,w*.3f),style=stroke)
+            line(.72f,.47f,.31f,.47f); drawArc(c,90f,180f,false,Offset(w*.16f,w*.17f),Size(w*.3f,w*.3f),style=stroke);line(.31f,.17f,.77f,.17f) }
+        else -> { drawCircle(c,w*.2f,Offset(.5f*w,.29f*w),style=stroke);drawArc(c,180f,180f,false,Offset(w*.11f,w*.59f),Size(.78f*w,.62f*w),style=stroke) }
+    }
+}
+
+@Composable
+fun Lake(past:Boolean) {
+    Canvas(Modifier.fillMaxSize()) {
+        val w=size.width; val h=size.height
+        val sky=if(past) Color(0xFFF2DACE) else Color(0xFFDCECE9)
+        drawRect(Brush.verticalGradient(listOf(sky,Color(0xFFFFF3DE)),endY=h*.65f))
+        drawCircle(if(past) Color(0xFFEE9362) else Color(0xFFFFB277),min(w*.084f,h*.05f),Offset(w*.72f,h*.56f))
+        val mountains=if(past) listOf(0xFFE1BE9C,0xFFC19A81,0xFF956D5E,0xFF664C42) else
+            listOf(0xFFC5D4C6,0xFF9AB9B0,0xFF5D8981,0xFF2E5D57)
+        mountains.forEachIndexed { j,rgb ->
+            val shape=Path().apply {
+                moveTo(0f,h*.71f)
+                for (x in 0..200) {
+                    val u=x/200f
+                    val y=.61f+j*.032f-.14f*abs(u-.52f)+.017f*sin(8f*u+j*2f)+.004f*sin(57f*u+j)+.003f*sin(x*3.7f)
+                    lineTo(w*u,h*y)
+                }
+                lineTo(w,h*.71f); close()
+            }
+            drawPath(shape,Color(rgb))
+        }
+        val deep=if(past) Color(0xFF48332C) else Color(0xFF153D3A)
+        drawRect(Brush.verticalGradient(listOf(if(past) Color(0xFFE4B38C) else Color(0xFF99BCB4),deep),
+            startY=h*.69f,endY=h*.88f),Offset(0f,.69f*h),Size(w,h*.31f))
+        repeat(85) { i ->
+            val x=w*((i*83)%101)/101f; val y=h*(.694f+((i*31)%87)/760f)
+            drawLine(Paper.copy(alpha=.26f),Offset(x,y),Offset(x+w*.045f,y),1.dp.toPx())
+        }
+        val mast=w*.54f
+        drawPath(Path().apply { moveTo(mast,h*.705f);lineTo(mast,h*.768f);lineTo(mast-w*.055f,h*.768f);close() },Paper)
+        drawPath(Path().apply { moveTo(mast+w*.008f,h*.72f);lineTo(mast+w*.008f,h*.768f);lineTo(mast+w*.044f,h*.768f);close() },Color(0xFFF5BD85))
+        drawLine(deep,Offset(mast-w*.06f,h*.776f),Offset(mast+w*.05f,h*.776f),4.dp.toPx(),StrokeCap.Round)
+    }
+}
+
+@Composable
+fun ClockPage(all:List<Dated>,data:Snapshot,past:Boolean,focus:String,now:Instant,
+    switch:(Boolean)->Unit,focusOn:(String)->Unit,list:()->Unit,edit:(Moment)->Unit,
+    detail:(Moment)->Unit,vm:LifeViewModel) {
+    val items=all.filter { (it.phase==Phase.PAST)==past && (it.moment.parent.isEmpty() || it.moment.pinned || it.moment.id==focus) }
+        .sortedWith(compareByDescending<Dated> { it.moment.pinned }
+            .thenBy { it.phase==Phase.PENDING }
+            .thenBy { it.target.first.toEpochDay() * (if(past) -1L else 1L) }
+            .thenBy { it.target.instant }.thenBy { it.moment.id })
+    Box(Modifier.fillMaxSize()) {
+        Lake(past)
+        Column {
+            Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
+                TextButton(onClick=list) { Text("全部") }
+                Spacer(Modifier.weight(1f))
+                for (p in listOf(true,false)) {
+                    TextButton(onClick={switch(p)}) {
+                        Text(if(p) "过去" else "未来",fontSize=18.sp,color=if(p==past) Ink else Quiet,
+                            fontWeight=if(p==past) FontWeight.Bold else FontWeight.Normal,
+                            textDecoration=if(p==past) TextDecoration.Underline else null)
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick={edit(Moment())}) { Text("新建") }
+            }
+            if (items.isEmpty()) {
+                Column(Modifier.fillMaxWidth().padding(top=48.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                    Text(if(past) "记下一个走过的日子" else "你在期待哪一天？",fontFamily=FontFamily.Serif,fontSize=23.sp)
+                    Spacer(Modifier.height(20.dp))
+                    Button(onClick={ edit(Moment(value=LocalDate.now().minusDays(if(past) 1 else -1).toString())) }) {
+                        Text("添加事件")
+                    }
+                }
+            } else key(past) {
+                val pager=rememberPagerState(initialPage=items.indexOfFirst { it.moment.id==focus }.coerceAtLeast(0)) { items.size }
+                LaunchedEffect(focus,items.map { it.moment.id }) {
+                    val to=items.indexOfFirst { it.moment.id==focus }
+                    if(to>=0 && to!=pager.currentPage && !pager.isScrollInProgress) pager.scrollToPage(to)
+                }
+                LaunchedEffect(pager,items.map { it.moment.id }) {
+                    var swiping=false
+                    snapshotFlow { pager.isScrollInProgress }.collect { moving ->
+                        if (!moving && swiping) items.getOrNull(pager.settledPage)?.let { focusOn(it.moment.id) }
+                        swiping=moving
+                    }
+                }
+                HorizontalPager(state=pager,modifier=Modifier.weight(1f),key={items[it].moment.id}) { i ->
+                    val d=items[i]
+                    val m=d.moment
+                    val goal=d.target
+                    val count=goal.count(now,m.unit)
+                    val title=when(d.phase) {
+                        Phase.PAST -> m.title+"至今"
+                        Phase.TODAY,Phase.PENDING,Phase.WINDOW -> m.title
+                        else -> if(goal.first!=goal.last) m.title+" · 预计" else "距离"+m.title+(if(goal.estimate) "约还有" else "还有")
+                    }
+                    val units=if(goal.instant!=null) listOf("天","周","年月日","时分秒","小时","秒") else listOf("天","周","年月日")
+                    val progress=goal.progress(m.start.takeIf { it.isNotEmpty() }?.let { LocalDate.parse(it) },now)
+                    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal=22.dp)) {
+                        val compact=maxHeight<475.dp
+                        val size=min(maxWidth.value,maxHeight.value*.61f)
+                        Column(Modifier.fillMaxWidth().padding(top=if(compact) 0.dp else (maxHeight*.065f)),
+                            horizontalAlignment=Alignment.CenterHorizontally) {
+                            Text(title,Modifier.clickable { detail(m) }.padding(6.dp),fontSize=if(compact) 17.sp else 23.sp,
+                                textAlign=TextAlign.Center,maxLines=2,overflow=TextOverflow.Ellipsis,fontFamily=FontFamily.Serif)
+                            Row(Modifier.clickable {
+                                if(d.phase==Phase.PENDING || goal.first!=goal.last) edit(m)
+                                else vm.write { switchUnit(m,units[(units.indexOf(m.unit)+1)%units.size]) }
+                            }.padding(vertical=5.dp),verticalAlignment=Alignment.Bottom) {
+                                val big=count.matches(Regex("[0-9]+ 天"))
+                                Text(if(big) count.dropLast(2) else count,
+                                    fontSize=if(big) min(130f,size*1.35f/count.dropLast(2).length.coerceAtLeast(4)).sp
+                                        else min(size*.145f,size*1.38f/count.length).coerceAtLeast(15f).sp,
+                                    maxLines=2,fontFamily=FontFamily.Serif,textAlign=TextAlign.Center)
+                                if(big) Text(" 天",Modifier.padding(bottom=(size*.06f).dp),fontSize=20.sp)
+                            }
+                            TextButton(onClick={edit(m)}) {
+                                Text(if(d.phase==Phase.PENDING) "确认、延期或取消  ›" else
+                                    listOfNotNull(goal.label.takeIf { goal.first==goal.last },data.tagsById[m.category]?.name,
+                                        if(goal.estimate) "预估" else null).joinToString("   ·   ")+"  ›",color=Quiet)
+                            }
+                        }
+                        Column(Modifier.align(Alignment.BottomCenter)) {
+                            if (progress>=0 && !compact) {
+                                Text("已走过 %.1f%%".format(progress*100),color=Paper,fontSize=13.sp)
+                                LinearProgressIndicator(progress={progress.toFloat()},modifier=Modifier.fillMaxWidth().padding(top=8.dp),
+                                    color=Color(0xFFFFDBA0),trackColor=Paper.copy(.35f))
+                            }
+                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
+                                horizontalArrangement=Arrangement.SpaceBetween) {
+                                TextButton(onClick={detail(m)}) { Text("事件详情  ›",color=Paper) }
+                                Text("${i+1} / ${items.size}",color=Paper,fontSize=13.sp)
+                                TextButton(onClick={ vm.write { pin(m) } }) { Text(if(m.pinned) "取消置顶" else "置顶",color=Paper) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

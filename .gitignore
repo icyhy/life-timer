@@ -1,0 +1,52 @@
+# Gradle / Android
+.gradle/
+.kotlin/
+**/build/
+**/.cxx/
+**/.externalNativeBuild/
+**/captures/
+**/out/
+local.properties
+*.apk
+*.apks
+*.aab
+*.dex
+*.class
+*.hprof
+*.zip
+*.bundle
+*.log
+
+# Signing and local configuration
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+key.properties
+keystore.properties
+signing.properties
+secrets.properties
+google-services.json
+.env
+.env.*
+!.env.example
+
+# Private runtime data
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+/exports/
+/backups/
+/vault/
+
+# Editors, OS and local repository metadata
+.idea/
+.vscode/
+*.iml
+*.swp
+.DS_Store
+Thumbs.db
+/.git-local/
