@@ -41,8 +41,15 @@ class MainActivity : ComponentActivity() {
     private val model: LifeViewModel by viewModels()
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        try { model.edits.recover(savedInstanceState?.getString("edit-draft")) }
+        catch(e:Exception) { android.widget.Toast.makeText(this,"未能读取草稿，已保存的记录不受影响",android.widget.Toast.LENGTH_LONG).show() }
         enableEdgeToEdge()
         setContent { MaterialTheme(colorScheme=colors) { LifeTimer(model) } }
+    }
+    override fun onSaveInstanceState(outState:Bundle) {
+        try { model.edits.checkpoint()?.let { outState.putString("edit-draft",it) } }
+        catch(e:Exception) { android.widget.Toast.makeText(this,"草稿暂存失败，请返回保存",android.widget.Toast.LENGTH_LONG).show() }
+        super.onSaveInstanceState(outState)
     }
 }
 
@@ -58,7 +65,7 @@ fun LifeTimer(vm: LifeViewModel) {
     var focus by rememberSaveable { mutableStateOf("") }
     var opened by rememberSaveable { mutableStateOf("") }
     var listing by rememberSaveable { mutableStateOf(false) }
-    var editor by remember { mutableStateOf<Editor?>(null) }
+    val editing=vm.edits.current?.original
     var now by remember { mutableStateOf(Instant.now()) }
     val lifecycle=LocalLifecycleOwner.current.lifecycle
     val snackbar=remember { SnackbarHostState() }
@@ -79,7 +86,8 @@ fun LifeTimer(vm: LifeViewModel) {
         }
     }
     val events=if (seconds) dated.map { it.copy(phase=it.target.phase(now)) } else dated
-    val current=events.find { it.moment.id==opened }
+    val detailId=(editing as? Entry)?.momentId ?: opened
+    val current=events.find { it.moment.id==detailId }
     LaunchedEffect(data.events) {
         if (data.events.isNotEmpty() && focus.isEmpty()) {
             val first=events.find { it.moment.pinned } ?: events.find { it.phase!=Phase.PAST } ?: events.firstOrNull()
@@ -96,16 +104,16 @@ fun LifeTimer(vm: LifeViewModel) {
         tab=0
     }
     fun select(m: Moment) { opened=m.id; listing=false }
-    fun edit(m: Moment) { editor=Editor(event=m) }
+    fun edit(m: Moment) { vm.edits.open(m) }
     fun close() {
         when {
-            editor!=null -> editor=null
+            editing!=null -> vm.edits.requestClose()
             listing -> listing=false
             opened.isNotEmpty() -> opened=""
             else -> tab=0
         }
     }
-    val overlay=editor!=null || listing || current!=null
+    val overlay=editing!=null || listing || current!=null
     BackHandler(overlay || tab!=0) { close() }
     Scaffold(contentWindowInsets=WindowInsets.safeDrawing,
         snackbarHost={SnackbarHost(snackbar)},
@@ -120,11 +128,10 @@ fun LifeTimer(vm: LifeViewModel) {
         }
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).imePadding()) {
-            val e=editor
             when {
-                e?.person!=null -> ProfileForm(e.person,vm,::close)
-                e?.event!=null -> EventForm(e.event,data,vm,::close) { saved ->
-                    editor=null
+                data.tags.isEmpty() -> CircularProgressIndicator()
+                editing is Profile -> ProfileForm(editing,vm,::close)
+                editing is Moment -> EventForm(editing,data,vm,::close) { saved ->
                     if (saved.parent.isNotEmpty()) {
                         opened=saved.parent
                     } else {
@@ -133,14 +140,18 @@ fun LifeTimer(vm: LifeViewModel) {
                 }
                 listing -> EventList(events,data,::close,{ show(it) }) { edit(Moment()) }
                 current!=null -> Detail(current,data,vm,::close,::edit,::select)
+                tab==1 || editing is Statistic -> Weeks(data,vm) { vm.edits.open(Profile()) }
                 tab==0 -> ClockPage(events,data,past,focus,now,
                     { past=it; focus="_" },{ focus=it },{ listing=true },::edit,::select,vm)
-                tab==1 -> Weeks(data,vm) { editor=Editor(person=Profile()) }
                 tab==2 -> Timeline(events,data,::select)
-                else -> Settings(data,vm) { editor=Editor(person=it) }
+                else -> Settings(data,vm) { vm.edits.open(it) }
             }
         }
     }
+    if(vm.edits.discarding) AlertDialog(onDismissRequest=vm.edits::keepEditing,
+        title={Text("放弃未保存的修改？")},text={Text("可以继续编辑，已保存的记录不会改变。")},
+        confirmButton={TextButton(onClick=vm.edits::finish) { Text("放弃修改") }},
+        dismissButton={TextButton(onClick=vm.edits::keepEditing) { Text("继续编辑") }})
 }
 
 fun DrawScope.navIcon(i:Int,c:Color) {

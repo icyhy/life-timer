@@ -1,10 +1,11 @@
 <resources>
     <string name="app_name">人生计时器</string>
-    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+    <string name="trial_name">人生计时器·试用</string>
+    <style name="AppTheme" parent="LifeBaseTheme" />
+    <style name="LifeBaseTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">#FAF9F4</item>
         <item name="android:colorAccent">#21544C</item>
         <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
-        <item name="android:navigationBarColor">#FAF9F4</item>
+        <item name="android:navigationBarColor">#193F3B</item>
     </style>
 </resources>

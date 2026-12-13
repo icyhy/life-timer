@@ -1,5 +1,17 @@
 # Life Timer 开发交接
 
+## 当前交接 · v0.2.0 本地测试版
+
+2026-12-13。以 `main` 的 `b81a3a1` 为基线，versionCode 2。保留 Room v1，改动在工作区，包含新增源码和测试。接手时先查看 `git status -sb` 和未跟踪文件。本地验证见 [验收记录](VERIFICATION.md)。下方 v0.1.0 交接作为历史资料保留。
+
+- `Editing.kt` 处理自动时间校正和档案影响预览，`EditDraft.kt` 管理编辑草稿。`Store.kt` 校验活动依赖，已回收的上下级可一起保留，重新启用时要求依赖有效。
+- 备份格式、上限及示例见 [BACKUP_FORMAT.md](BACKUP_FORMAT.md)。从 `ArchiveButton.kt` 进入，经过 `BackupZip`、`BackupMarkdown` 和 `BackupPreview`，确认后共用当前 Room 实例。`BackupFiles` 写入前留标记，启动时按已提交的照片引用清理中断残留。手机上硬链接曾报 AccessDeniedException，现采用同目录临时文件、校验与无覆盖移动。
+- JDK 17、SDK 35、Build Tools 35.0.0、Gradle Wrapper 8.9。按顺序执行 `./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug`、`./gradlew -PsimulateAndroid :app:testDebugUnitTest` 和 `./gradlew -PsideBySide :app:assembleDebug`。先另存报告和 APK，同一目录不要并行启动多个 Gradle 编译。
+- 原手机 APK 与本地调试签名不同。保留旧版和原有数据。试用包可并存，后续更新继续使用同一密钥和试用包名。签名前不要假定 CI 调试密钥连续。不要提交密钥或 local.properties。
+- 最终试用包已在真机保留数据覆盖更新。系统文件选择器、重复导入预览与关闭、飞行模式强停重开及两项独立真机测试通过。试用库已有用户数据，后续写入测试继续用隔离库。待复测项包括全新记录确认后界面刷新、跨时区和大字体。正式 Vault、LiveSync 及网关均未接入。
+
+## 历史交接 · v0.1.0
+
 更新于 2026-12-13，代码基线为 main 的 `3610b9b`，Android 版本为 0.1.0（versionCode 1）。本文面向首次克隆仓库的开发者和编码 Agent。接手时先执行 `git status -sb` 和 `git log -5 --oneline`，若已有后续提交，先核对本文之后的变化。
 
 **当前可以试用离线版。** 接手后先复现构建、核对 CI 和真机数据持久性。没有测试手机时，可独立开发下文的只读笔记解析器。尚无可连接的同步服务，也不需要真实知识库。

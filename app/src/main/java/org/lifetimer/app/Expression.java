@@ -8,6 +8,7 @@ public final class Expression {
     private final String text;
     private final Map<String,BigDecimal> variables;
     private int index=0, depth=0;
+    private boolean checkingSyntax;
     private static final MathContext MC=MathContext.DECIMAL64;
 
     private Expression(String text, Map<String,BigDecimal> variables) {
@@ -17,9 +18,17 @@ public final class Expression {
     }
     public static String calculate(String text,Map<String,BigDecimal> variables) {
         Expression parser=new Expression(text,variables);
-        BigDecimal result=parser.sum();
-        parser.spaces();
-        if(parser.index!=parser.text.length()) throw new IllegalArgumentException("请检查第 "+(parser.index+1)+" 个字符");
+        return parser.parse();
+    }
+    public static void validate(String text,Map<String,BigDecimal> variables) {
+        Expression parser=new Expression(text,variables);
+        parser.checkingSyntax=true;
+        parser.parse();
+    }
+    private String parse() {
+        BigDecimal result=sum();
+        spaces();
+        if(index!=text.length()) throw new IllegalArgumentException("请检查第 "+(index+1)+" 个字符");
         return result.setScale(4,RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
     }
     private void spaces() {
@@ -44,6 +53,7 @@ public final class Expression {
             if(eat('*')) value=value.multiply(atom(),MC);
             else if(eat('/')) {
                 BigDecimal divisor=atom();
+                if(checkingSyntax) continue;
                 if(divisor.signum()==0) throw new IllegalArgumentException("除数不能为零");
                 value=value.divide(divisor,MC);
             } else return value;

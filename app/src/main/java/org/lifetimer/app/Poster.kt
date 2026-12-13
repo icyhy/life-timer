@@ -70,10 +70,10 @@ fun PosterButton(d:Dated,vm:LifeViewModel) {
     if(!preview) return
     val instant=remember { Instant.now() }
     var title by remember { mutableStateOf(d.moment.title.take(36)) }
-    val image by produceState<Bitmap?>(null,title) {
-        value=null
+    var image by remember(title,d.moment.id) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(title,d.moment.id) {
         delay(180)
-        value=withContext(Dispatchers.Default) { poster(title,d,instant) }
+        image=withContext(Dispatchers.Default) { poster(title,d,instant) }
     }
     AlertDialog(onDismissRequest={preview=false},title={Text("分享前请核对标题")},text={
         Column(Modifier.verticalScroll(rememberScrollState())) {

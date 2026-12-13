@@ -60,4 +60,40 @@ class StorageTest {
         assertFalse(controller.get().isFinishing)
         controller.pause().stop().destroy()
     }
+
+    @Test fun templateMetadataRestoreAndDependencyTransactions() = runBlocking {
+        val db=Room.inMemoryDatabaseBuilder(context,LifeDb::class.java).allowMainThreadQueries().build()
+        try {
+            val store=LifeStore(db)
+            store.initialize()
+            val person=Profile(name="测试",birth="2010-05-12",relation="孩子")
+            store.saveProfile(person)
+            suspend fun exam()=db.dao().all().single { it.template=="school:12" }
+            val original=exam()
+            val renamed=original.copy(title="考试",category="亲情",unit="周",note="加油")
+            store.saveEvent(renamed.editedFrom(original))
+            store.saveProfile(person.copy(schoolYear=2018))
+            assertEquals(renamed.copy(value="2030"),exam())
+            store.saveEvent(exam().copy(kind="日期",value="2030-06-07",estimated=false))
+            store.saveProfile(person.copy(schoolYear=2019))
+            assertEquals("2030-06-07",exam().value)
+            assertEquals(renamed.copy(value="2031"),store.restoreAuto(exam()))
+            val relative=Moment(title="倒计时",parent=original.id,kind="相对",anchor=original.id,value="-1")
+            store.saveEvent(relative)
+            suspend fun rejected(block:suspend ()->Unit) { assertTrue(runCatching { block() }.exceptionOrNull() is IllegalArgumentException) }
+            rejected { store.saveEvent(exam().copy(parent=relative.id)) }
+            rejected { store.setState(original,"cancelled") }
+            rejected { store.saveProfile(person.copy(relation="其他")) }
+            assertEquals("孩子",db.dao().profiles().single().relation)
+            store.setState(relative,"deleted")
+            store.setState(original,"cancelled")
+            rejected { store.pin(original) }
+            store.saveProfile(person.copy(schoolYear=2020))
+            assertEquals("cancelled",exam().state)
+            rejected { store.setState(relative,"active") }
+            store.setState(original,"active")
+            store.setState(relative,"active")
+            assertEquals(renamed.copy(value="2032"),exam())
+        } finally { db.close() }
+    }
 }

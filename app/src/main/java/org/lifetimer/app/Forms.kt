@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.*
@@ -32,21 +35,23 @@ fun Form(title:String,close:(()->Unit)?=null,body:@Composable ColumnScope.()->Un
 
 @Composable
 fun Field(label:String,text:String,lines:Int=1,change:(String)->Unit) {
-    OutlinedTextField(value=text,onValueChange=change,label={Text(label)},singleLine=lines==1,
-        minLines=lines,modifier=Modifier.fillMaxWidth(),shape=MaterialTheme.shapes.medium)
+    CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
+        OutlinedTextField(value=text,onValueChange=change,label={Text(label)},singleLine=lines==1,
+            minLines=lines,modifier=Modifier.fillMaxWidth(),shape=MaterialTheme.shapes.medium)
+    }
 }
 
 @Composable
 fun DateField(label:String,value:String,change:(String)->Unit) {
     val context=LocalContext.current
     val date=runCatching { LocalDate.parse(value) }.getOrDefault(LocalDate.now())
-    OutlinedTextField(value=value,onValueChange=change,label={Text(label)},singleLine=true,
+    CompositionLocalProvider(LocalSaveableStateRegistry provides null) { OutlinedTextField(value=value,onValueChange=change,label={Text(label)},singleLine=true,
         modifier=Modifier.fillMaxWidth(),shape=MaterialTheme.shapes.medium,trailingIcon={
             TextButton(onClick={
                 DatePickerDialog(context,{ _,y,m,d -> change(LocalDate.of(y,m+1,d).toString()) },
                     date.year,date.monthValue-1,date.dayOfMonth).show()
             }) { Text("日历") }
-        })
+        }) }
 }
 
 @Composable
@@ -81,9 +86,12 @@ fun Save(text:String="保存",content:()->Unit) {
 
 @Composable
 fun ProfileForm(source:Profile,vm:LifeViewModel,close:()->Unit) {
-    var p by remember { mutableStateOf(source) }
-    var age by remember { mutableStateOf(source.retirementAge.takeIf { it>0 }?.toString().orEmpty()) }
-    var school by remember { mutableStateOf(source.schoolYear.takeIf { it>0 }?.toString().orEmpty()) }
+    val draft=vm.edits.draft<Profile>() ?: return
+    var p by vm.edits.binding(draft)
+    val data by vm.snapshot.collectAsStateWithLifecycle()
+    val adjusted=p.copy(name=p.name.trim(),birth=p.birth.trim(),retirementAge=draft.age.toIntOrNull()?:0,
+        schoolYear=if(p.relation=="孩子") draft.school.toIntOrNull()?:0 else 0)
+    val changes=remember(data,adjusted) { runCatching { data.profileChanges(adjusted) }.getOrNull() }
     Form("人物档案",close) {
         Field("昵称（必填）",p.name) { p=p.copy(name=it.take(40)) }
         Choices("与我的关系",listOf("我","孩子","爱人","父亲","母亲","其他"),p.relation) { p=p.copy(relation=it) }
@@ -91,18 +99,20 @@ fun ProfileForm(source:Profile,vm:LifeViewModel,close:()->Unit) {
         Choices("性别",listOf("未填写","女","男","其他"),p.gender) { p=p.copy(gender=it) }
         Field("时区",p.zone) { p=p.copy(zone=it) }
         if(p.relation=="孩子") {
-            Field("小学入学年份（可留空）",school) { school=it.filter(Char::isDigit).take(4) }
+            Field("小学入学年份（可留空）",draft.school) { input -> vm.edits.update(draft) { it.copy(school=input.filter(Char::isDigit).take(4)) } }
             Text("默认按 8 月底前年满 6 岁入学推算。高考等日期仅为预估，可逐项调整。",color=Quiet)
         }
-        Field("计划退休年龄（可留空）",age) { age=it.filter(Char::isDigit).take(3) }
+        Field("计划退休年龄（可留空）",draft.age) { input -> vm.edits.update(draft) { it.copy(age=input.filter(Char::isDigit).take(3)) } }
         Text("填写生日后会建立出生、整数年龄等节点。已手动更正或删除的自动事件不会被重新生成。",color=Quiet)
-        Save {
-            vm.write {
-                val adjusted=p.copy(name=p.name.trim(),birth=p.birth.trim(),retirementAge=age.toIntOrNull()?:0,
-                    schoolYear=if(p.relation=="孩子") school.toIntOrNull()?:0 else 0)
+        if(changes!=null && changes.isNotEmpty()) {
+            Text("保存将影响 ${changes.size} 个自动节点")
+            changes.forEach { Text("${it.after.title}：${it.from} → ${it.to}",color=Quiet) }
+        } else if(source.id in data.peopleById) Text(if(changes==null) "请检查日期和时区以预览影响" else "不会改变自动节点",color=Quiet)
+        if(vm.edits.error.isNotEmpty()) Text(vm.edits.error,color=Ember)
+        Save(if(vm.edits.saving) "保存中" else "确认保存档案") {
+            vm.submit {
                 val count=saveProfile(adjusted)
-                close()
-                vm.messages.emit("档案已保存，新增 $count 个节点")
+                vm.messages.tryEmit("档案已保存，新增 $count 个节点")
             }
         }
     }
@@ -110,12 +120,19 @@ fun ProfileForm(source:Profile,vm:LifeViewModel,close:()->Unit) {
 
 @Composable
 fun EventForm(source:Moment,data:Snapshot,vm:LifeViewModel,close:()->Unit,saved:(Moment)->Unit) {
-    var m by remember { mutableStateOf(source) }
+    val draft=vm.edits.draft<Moment>() ?: return
+    var m by vm.edits.binding(draft)
     val existing=source.id in data.byId
     val date=LocalDate.now().toString()
-    var error by remember { mutableStateOf("") }
+    var cancelling by rememberSaveable { mutableStateOf(false) }
+    val auto=remember(data,source) { runCatching { data.autoTime(source) }.getOrNull() }
     Form(if(existing) "校正事件" else "新建事件",close) {
-        if(source.template.isNotBlank()) Text("更改日期或确认状态后，此事件将使用手动设置。",color=Quiet)
+        if(source.template.isNotBlank()) {
+            Text(if(m.editedFrom(if(draft.restore && auto!=null) auto else source).corrected) "时间：手动校正" else "时间：随档案自动更新",color=Quiet)
+            if(auto!=null) TextButton(onClick={vm.edits.update(draft) { it.copy(value=data.autoTime(it.value),restore=true) }}) {
+                Text("恢复自动时间（保存后生效）")
+            } else Text("当前档案不再生成此节点，无法恢复自动时间",color=Quiet)
+        }
         Field("事件名称",m.title) { m=m.copy(title=it.take(80)) }
         Choices("时间类型",listOf("日期","时刻","月份","年份","年龄","相对","区间"),m.kind) { kind ->
             if(kind!=m.kind) {
@@ -167,7 +184,8 @@ fun EventForm(source:Moment,data:Snapshot,vm:LifeViewModel,close:()->Unit,saved:
                 m=m.copy(unit=it)
             }
         } else Text("按预估时间显示，到期后等待你确认实际日期。",color=Quiet)
-        Pick("主要人物",listOf("" to "未关联")+data.people.map { it.id to it.name },m.owner) { m=m.copy(owner=it) }
+        if(source.template.isEmpty()) Pick("主要人物",listOf("" to "未关联")+data.people.map { it.id to it.name },m.owner) { m=m.copy(owner=it) }
+        else Text("所属人物：${data.peopleById[m.owner]?.name.orEmpty()}",color=Quiet)
         if(data.people.any { it.id!=m.owner }) {
             Text("共同参与",color=Quiet)
             Row(Modifier.horizontalScroll(rememberScrollState())) {
@@ -186,25 +204,31 @@ fun EventForm(source:Moment,data:Snapshot,vm:LifeViewModel,close:()->Unit,saved:
             TextButton(onClick={m=m.copy(parent="")}) { Text("转为独立事件") }
         }
         Field("想记住的话",m.note,3) { m=m.copy(note=it) }
-        if(error.isNotBlank()) Text(error,color=Ember)
-        Save {
-            val fixed=source.corrected || (source.template.isNotEmpty() && m.copy(unit=source.unit)!=source)
+        if(vm.edits.error.isNotBlank()) Text(vm.edits.error,color=Ember)
+        Save(if(vm.edits.saving) "保存中" else "保存") {
             val next=m.copy(title=m.title.trim(),value=m.value.trim(),extra=m.extra.trim(),zone=m.zone.trim(),
-                start=m.start.trim(),corrected=fixed,others=m.others.split(',').filter { it.isNotBlank() && it!=m.owner }.joinToString(","))
+                start=m.start.trim(),others=m.others.split(',').filter { it.isNotBlank() && it!=m.owner }.joinToString(",")).editedFrom(if(draft.restore && auto!=null) auto else source)
             try {
                 data.validate(next)
-                vm.write { saveEvent(next); saved(next) }
+                vm.submit {
+                    val result=if(draft.restore && !next.corrected) restoreAuto(next) else next.also { saveEvent(it) }
+                    saved(result)
+                }
             } catch(ex:Exception) {
-                error=when(ex) {
+                vm.edits.failed(when(ex) {
                     is DateTimeParseException -> "请检查日期格式，年月日需要补零"
                     is NumberFormatException -> "请输入整数"
                     is DateTimeException -> "时区或日期无效"
                     else -> ex.message ?: "请检查输入"
-                }
+                })
             }
         }
-        if(existing) TextButton(onClick={vm.write { setState(source,"cancelled");close() }}) { Text("取消计划，保留原记录",color=Ember) }
+        if(existing) TextButton(enabled=!vm.edits.saving,onClick={cancelling=true}) { Text("取消计划，保留原记录",color=Ember) }
     }
+    if(cancelling) AlertDialog(onDismissRequest={cancelling=false},title={Text("取消计划？")},
+        text={Text("未保存的修改将放弃，原记录可在「我的」中恢复。")},
+        confirmButton={TextButton(onClick={cancelling=false;vm.submit { setState(source,"cancelled") }}) { Text("确认取消计划") }},
+        dismissButton={TextButton(onClick={cancelling=false}) { Text("继续编辑") }})
 }
 
 @Composable

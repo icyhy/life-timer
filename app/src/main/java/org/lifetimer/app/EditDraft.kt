@@ -1,0 +1,86 @@
+package org.lifetimer.app
+
+import androidx.compose.runtime.*
+import java.io.*
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.UUID
+import kotlin.properties.ReadWriteProperty
+import kotlin.reflect.KProperty
+
+private fun Int.input()=takeIf { it>0 }?.toString().orEmpty()
+
+data class EditDraft<T:Serializable>(val original:T,val value:T=original,val photo:String="",
+    val restore:Boolean=false,val age:String=(original as? Profile)?.retirementAge?.input().orEmpty(),
+    val school:String=(original as? Profile)?.schoolYear?.input().orEmpty()):Serializable {
+    val dirty get()=this!=EditDraft(original)
+}
+
+class EditSession(private val directory:File,private val releasePhoto:(String)->Unit) {
+    var current by mutableStateOf<EditDraft<*>?>(null); private set
+    var saving by mutableStateOf(false); private set
+    var discarding by mutableStateOf(false); private set
+    var error by mutableStateOf(""); private set
+    private var token=uid()
+
+    fun <T:Serializable> open(source:T) {
+        if(current==null) { current=EditDraft(source); error="" }
+    }
+    @Suppress("UNCHECKED_CAST")
+    inline fun <reified T:Serializable> draft():EditDraft<T>?=
+        current?.takeIf { it.original is T } as? EditDraft<T>
+
+    fun change(next:EditDraft<*>) {
+        if(!saving && current?.original==next.original) {
+            releaseUnless(next.photo)
+            current=next; error=""
+        }
+    }
+    @Suppress("UNCHECKED_CAST")
+    private fun <T:Serializable> latest(draft:EditDraft<T>)=
+        current?.takeIf { it.original==draft.original } as? EditDraft<T>
+    fun <T:Serializable> update(draft:EditDraft<T>,edit:(EditDraft<T>)->EditDraft<T>) {
+        latest(draft)?.let { change(edit(it)) }
+    }
+    fun <T:Serializable> binding(draft:EditDraft<T>)=object:ReadWriteProperty<Any?,T> {
+        override fun getValue(thisRef:Any?,property:KProperty<*>)=(latest(draft) ?: draft).value
+        override fun setValue(thisRef:Any?,property:KProperty<*>,value:T)=update(draft) { it.copy(value=value) }
+    }
+    fun requestClose() {
+        if(!saving) { if(current?.dirty==true) discarding=true else finish() }
+    }
+    fun keepEditing() { discarding=false }
+    fun beginSave():Boolean {
+        if(saving || discarding || current==null) return false
+        saving=true; error=""; return true
+    }
+    fun failed(message:String) { saving=false; error=message }
+    fun finish() {
+        releaseUnless("")
+        file().delete(); token=uid()
+        current=null; saving=false; discarding=false; error=""
+    }
+    private fun releaseUnless(keep:String) {
+        current?.photo?.takeIf { it.isNotEmpty() && it!=keep }?.let(releasePhoto)
+    }
+    private fun file()=File(directory,token)
+    fun checkpoint():String? {
+        val snapshot=current ?: return null
+        directory.mkdirs()
+        val temp=File.createTempFile("draft-",".tmp",directory)
+        try {
+            ObjectOutputStream(temp.outputStream().buffered()).use { it.writeObject(snapshot); it.writeBoolean(discarding) }
+            Files.move(temp.toPath(),file().toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING)
+        } finally { temp.delete() }
+        return token
+    }
+    fun recover(saved:String?) {
+        if(current!=null || saved==null || runCatching { UUID.fromString(saved).toString() }.getOrNull()!=saved) return
+        token=saved
+        if(!file().exists()) return
+        ObjectInputStream(file().inputStream().buffered()).use {
+            val loaded=it.readObject() as EditDraft<*>
+            discarding=it.readBoolean(); current=loaded
+        }
+    }
+}

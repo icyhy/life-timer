@@ -1,6 +1,7 @@
 package org.lifetimer.app
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.BitmapFactory
 import android.graphics.Bitmap
 import android.graphics.Matrix
@@ -14,6 +15,7 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.*
@@ -55,7 +57,8 @@ fun Settings(data:Snapshot,vm:LifeViewModel,edit:(Profile)->Unit) {
                 trailingContent={TextButton(onClick={vm.write { setState(m,"active") }}) { Text("恢复") }})
         }
         ArchiveButton(data,vm)
-        Text("人生计时器  ·  0.1.0\n当前为离线版，数据仅保存在此设备。卸载前请注意保留数据。",color=Quiet)
+        val label = if (BuildConfig.APPLICATION_ID.endsWith(".trial")) R.string.trial_name else R.string.app_name
+        Text("${androidx.compose.ui.res.stringResource(label)}  ·  ${BuildConfig.VERSION_NAME}\n当前为离线版，卸载前请先导出并核对备份。",color=Quiet)
     }
     tag?.let { item ->
         var name by remember(item) { mutableStateOf(item.name) }
@@ -78,8 +81,9 @@ fun Settings(data:Snapshot,vm:LifeViewModel,edit:(Profile)->Unit) {
 @Composable
 fun Weeks(data:Snapshot,vm:LifeViewModel,add:()->Unit) {
     val people=data.people.filter { it.birth.isNotBlank() }
-    var selected by remember { mutableStateOf("") }
-    val person=people.find { it.id==selected } ?: people.firstOrNull()
+    var selected by rememberSaveable { mutableStateOf("") }
+    val owner=vm.edits.draft<Statistic>()?.original?.personId ?: selected
+    val person=people.find { it.id==owner } ?: people.firstOrNull()
     Form("人生周历") {
         if(person==null) {
             Text("填写生日，看看已经走过的每一周。",color=Quiet)
@@ -142,11 +146,11 @@ fun Timeline(events:List<Dated>,data:Snapshot,select:(Moment)->Unit) {
     }
 }
 
-private suspend fun importPhoto(context:Context,uri:Uri):String = withContext(Dispatchers.IO) {
+internal suspend fun importPhoto(context:Context,uri:Uri):String = withContext(Dispatchers.IO) {
     val dir=File(context.filesDir,"photos").apply { mkdirs() }
     val dest=File(dir,uid())
     try {
-        context.contentResolver.openInputStream(uri)!!.use { input ->
+        requireNotNull(context.contentResolver.openInputStream(uri)) { "照片已移动或不可读取，请重新选择" }.use { input ->
             dest.outputStream().use { output ->
                 val buffer=ByteArray(65536)
                 var total=0L
@@ -161,16 +165,22 @@ private suspend fun importPhoto(context:Context,uri:Uri):String = withContext(Di
         }
         val info=BitmapFactory.Options().apply { inJustDecodeBounds=true }
         BitmapFactory.decodeFile(dest.path,info)
-        require(info.outWidth>0 && info.outHeight>0) { "无法读取该照片" }
+        require(info.outWidth>0 && info.outHeight>0) { "无法读取该照片，请重新选择" }
         dest.name
-    } catch(e:Exception) { dest.delete(); throw e }
+    } catch(e:Exception) {
+        dest.delete()
+        if(e is SecurityException || e is java.io.FileNotFoundException) throw IllegalArgumentException("无法读取所选照片，请重新选择",e)
+        throw e
+    }
 }
 
 @Composable
 fun Photo(name:String) {
     val context=LocalContext.current
-    val bitmap by produceState<android.graphics.Bitmap?>(null,name) {
-        value=withContext(Dispatchers.IO) {
+    var loading by remember(name) { mutableStateOf(true) }
+    var bitmap by remember(name) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(name) {
+        bitmap=try { withContext(Dispatchers.IO) {
             val path=File(context.filesDir,"photos/$name").path
             val opts=BitmapFactory.Options().apply { inJustDecodeBounds=true }
             BitmapFactory.decodeFile(path,opts)
@@ -194,12 +204,13 @@ fun Photo(name:String) {
                 }
             }
             Bitmap.createBitmap(original,0,0,original.width,original.height,transform,true)
-        }
+        } } catch(e:CancellationException) { throw e } catch(e:Exception) { null }
+        loading=false
     }
     bitmap?.let {
         Image(it.asImageBitmap(),contentDescription="手记照片",contentScale=ContentScale.Fit,
             modifier=Modifier.fillMaxWidth().heightIn(max=320.dp).clip(RoundedCornerShape(12.dp)))
-    } ?: Text("正在读取照片，若图片缺失请重新选择",color=Quiet)
+    } ?: Text(if(loading) "正在读取照片…" else "照片缺失或已损坏，请在「编辑手记」中重新选择",color=Quiet)
 }
 
 @Composable
@@ -207,11 +218,15 @@ fun Detail(d:Dated,data:Snapshot,vm:LifeViewModel,close:()->Unit,edit:(Moment)->
     val m=d.moment
     val context=LocalContext.current
     var deleting by remember(m.id) { mutableStateOf(false) }
-    var note by remember(m.id) { mutableStateOf<Entry?>(null) }
-    var picture by remember(m.id) { mutableStateOf<Uri?>(null) }
-    var saving by remember { mutableStateOf(false) }
-    var noteError by remember(m.id) { mutableStateOf("") }
-    val picker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { if(it!=null) picture=it }
+    val draft=vm.edits.draft<Entry>()?.takeIf { it.original.momentId==m.id }
+    val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val active=vm.edits.draft<Entry>()
+        if(uri!=null && active!=null && !vm.edits.saving) {
+            val grant=runCatching { context.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            vm.edits.change(active.copy(photo=uri.toString()))
+            if(grant.isFailure) vm.edits.failed("照片提供方未授予长期读取权限；若保存失败，请重新选择")
+        }
+    }
     Form("事件详情",close) {
         Text(m.title,fontSize=28.sp,fontFamily=FontFamily.Serif)
         Text(d.target.label+(if(d.target.estimate) "　·　预估" else ""),color=Quiet)
@@ -240,12 +255,12 @@ fun Detail(d:Dated,data:Snapshot,vm:LifeViewModel,close:()->Unit,edit:(Moment)->
             zone=m.zone,kind="相对",anchor=m.id,value="-100",estimated=m.estimated))}) { Text("＋ 添加子事件或里程碑") }
         HorizontalDivider()
         Text("时光记录",fontSize=19.sp)
-        Save("写一条手记") { noteError="";picture=null;note=Entry(momentId=m.id,date=LocalDate.now().toString(),body="") }
+        Save("写一条手记") { vm.edits.open(Entry(momentId=m.id,date=LocalDate.now().toString(),body="")) }
         data.entries.filter { it.momentId==m.id }.forEach { entry ->
             Text(entry.date,color=Quiet)
             if(entry.picture.isNotEmpty()) Photo(entry.picture)
             if(entry.body.isNotEmpty()) Text(entry.body)
-            TextButton(onClick={noteError="";picture=null;note=entry}) { Text("编辑手记") }
+            TextButton(onClick={vm.edits.open(entry)}) { Text("编辑手记") }
             HorizontalDivider()
         }
     }
@@ -253,39 +268,38 @@ fun Detail(d:Dated,data:Snapshot,vm:LifeViewModel,close:()->Unit,edit:(Moment)->
         text={Text("手记和照片会保留，可在「我的」中恢复。")},
         confirmButton={TextButton(onClick={vm.write { setState(m,"deleted");close() };deleting=false}) { Text("移除") }},
         dismissButton={TextButton(onClick={deleting=false}) { Text("取消") }})
-    note?.let { item ->
-        AlertDialog(onDismissRequest={ if(!saving) note=null },title={Text("记录这一天")},text={
+    draft?.let {
+        var item by vm.edits.binding(draft)
+        val saving=vm.edits.saving
+        AlertDialog(onDismissRequest=vm.edits::requestClose,title={Text("记录这一天")},text={
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                if(noteError.isNotEmpty()) Text(noteError,color=Ember)
-                DateField("记录日期",item.date) { note=item.copy(date=it) }
-                Field("文字",item.body,4) { note=item.copy(body=it) }
-                TextButton(onClick={picker.launch("image/*")}) {
-                    Text(if(picture!=null) "已选照片，重新选择" else if(item.picture.isNotBlank()) "更换照片" else "＋ 添加照片")
+                if(vm.edits.error.isNotEmpty()) Text(vm.edits.error,color=Ember)
+                DateField("记录日期",item.date) { item=item.copy(date=it) }
+                Field("文字",item.body,4) { item=item.copy(body=it) }
+                TextButton(enabled=!saving,onClick={
+                    try { picker.launch(arrayOf("image/*")) } catch(e:android.content.ActivityNotFoundException) { vm.edits.failed("未找到可选择照片的应用") }
+                }) {
+                    Text(if(draft.photo.isNotEmpty()) "已选照片，重新选择" else if(item.picture.isNotBlank()) "更换照片" else "＋ 添加照片")
                 }
+                if(draft.photo.isNotEmpty()) TextButton(enabled=!saving,onClick={vm.edits.update(draft) { it.copy(photo="") }}) { Text("撤销本次选图") }
             }
-        },confirmButton={Button(enabled=!saving && (item.body.isNotBlank() || item.picture.isNotBlank() || picture!=null),
+        },confirmButton={Button(enabled=!saving && (item.body.isNotBlank() || item.picture.isNotBlank() || draft.photo.isNotEmpty()),
             onClick={
-                val uri=picture
-                saving=true
-                vm.write {
-                    try {
-                        require(runCatching { LocalDate.parse(item.date) }.isSuccess) { "日期格式应为 yyyy-MM-dd" }
-                        val image=if(uri!=null) importPhoto(context,uri) else item.picture
-                        record(item.copy(picture=image))
-                        note=null
-                    } catch (e:CancellationException) { throw e }
-                    catch (e:Exception) { noteError=e.message?:"写入失败，请重试" }
-                    finally { saving=false }
+                vm.submit {
+                    require(runCatching { LocalDate.parse(item.date) }.isSuccess) { "日期格式应为 yyyy-MM-dd" }
+                    val imported=draft.photo.takeIf(String::isNotEmpty)?.let { importPhoto(context,Uri.parse(it)) }
+                    try { record(item.copy(picture=imported ?: item.picture)) }
+                    catch(e:Exception) { if(imported!=null) File(context.filesDir,"photos/$imported").delete(); throw e }
                 }
             }) { Text(if(saving) "保存中" else "保存") }},
-            dismissButton={TextButton(enabled=!saving,onClick={note=null}) { Text("取消") }})
+            dismissButton={TextButton(enabled=!saving,onClick=vm.edits::requestClose) { Text("取消") }})
     }
 }
 
 @Composable
 fun Statistics(data:Snapshot,vm:LifeViewModel,person:Profile,days:Long) {
-    var editing by remember { mutableStateOf<Statistic?>(null) }
-    var removing by remember { mutableStateOf(false) }
+    val draft=vm.edits.draft<Statistic>()?.takeIf { it.original.personId==person.id }
+    var removing by rememberSaveable { mutableStateOf(false) }
     val active=data.events.filter { it.state=="active" }
     fun evaluate(s:Statistic) = runCatching {
         val event=active.find { it.id==s.eventId }
@@ -297,7 +311,7 @@ fun Statistics(data:Snapshot,vm:LifeViewModel,person:Profile,days:Long) {
     }
     Text("自定义统计",fontSize=21.sp)
     data.stats.filter { it.personId==person.id }.forEach { saved ->
-        Card(onClick={editing=saved},modifier=Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=Mist)) {
+        Card(onClick={vm.edits.open(saved)},modifier=Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=Mist)) {
             Column(Modifier.padding(18.dp)) {
                 Text(saved.name,color=Quiet)
                 Text(evaluate(saved).getOrNull()?.let { "约 $it" }?:"参数已失效，请编辑",fontSize=23.sp)
@@ -305,30 +319,32 @@ fun Statistics(data:Snapshot,vm:LifeViewModel,person:Profile,days:Long) {
             }
         }
     }
-    OutlinedButton(onClick={editing=Statistic(personId=person.id)}) { Text("＋ 新增统计") }
-    editing?.let { s ->
+    OutlinedButton(onClick={vm.edits.open(Statistic(personId=person.id))}) { Text("＋ 新增统计") }
+    draft?.let {
+        var s by vm.edits.binding(draft)
         val output=evaluate(s)
         if(removing) {
             AlertDialog(onDismissRequest={removing=false},title={Text("删除这条统计？")},
                 text={Text("仅移除统计公式和参数，关联的人物和事件将保留。")},
-                confirmButton={TextButton(onClick={vm.write { removeStatistic(s);removing=false;editing=null }}) { Text("确认删除") }},
+                confirmButton={TextButton(onClick={removing=false;vm.submit { removeStatistic(s) }}) { Text("确认删除") }},
                 dismissButton={TextButton(onClick={removing=false}) { Text("取消") }})
             return
         }
-        AlertDialog(onDismissRequest={editing=null},title={Text("编辑统计")},text={
+        AlertDialog(onDismissRequest=vm.edits::requestClose,title={Text("编辑统计")},text={
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 if(data.stats.any { it.id==s.id }) TextButton(onClick={removing=true}) { Text("删除统计",color=Ember) }
                 Text("修改下方示例或自定义公式，结果是按参数计算的估计值。")
-                Field("名称",s.name) { editing=s.copy(name=it) }
-                Field("单位",s.unit) { editing=s.copy(unit=it) }
-                Field("参数，每行一个",s.variables,3) { editing=s.copy(variables=it) }
-                Pick("关联",listOf("" to "无")+active.map { it.id to it.title },s.eventId) { editing=s.copy(eventId=it) }
-                Field("公式",s.formula,2) { editing=s.copy(formula=it) }
+                if(vm.edits.error.isNotEmpty()) Text(vm.edits.error,color=Ember)
+                Field("名称",s.name) { s=s.copy(name=it) }
+                Field("单位",s.unit) { s=s.copy(unit=it) }
+                Field("参数，每行一个",s.variables,3) { s=s.copy(variables=it) }
+                Pick("关联",listOf("" to "无")+active.map { it.id to it.title },s.eventId) { s=s.copy(eventId=it) }
+                Field("公式",s.formula,2) { s=s.copy(formula=it) }
                 Text("可用已过天数和关联事件的剩余天数。支持 + − × ÷、括号、min、max、ceil、floor。",color=Quiet,fontSize=13.sp)
                 Text(output.fold({ "约 $it" },{ it.message?:"请检查公式" }),color=if(output.isSuccess) Ink else Ember)
             }
-        },confirmButton={Button(enabled=output.isSuccess && s.name.isNotBlank(),onClick={
-            vm.write { statistic(s); editing=null }
-        }) { Text("保存") }},dismissButton={TextButton(onClick={ editing=null }) { Text("取消") }})
+        },confirmButton={Button(enabled=!vm.edits.saving && output.isSuccess && s.name.isNotBlank(),onClick={
+            vm.submit { statistic(s) }
+        }) { Text("保存") }},dismissButton={TextButton(onClick=vm.edits::requestClose) { Text("取消") }})
     }
 }

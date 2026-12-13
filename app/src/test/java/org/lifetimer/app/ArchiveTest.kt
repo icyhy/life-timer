@@ -28,7 +28,8 @@ class ArchiveTest {
                     names[path]=stream.readBytes()
                 }
             }
-            assertEquals(5,names.size)
+            assertEquals(6,names.size)
+            assertTrue(BackupZip.manifest in names)
             assertArrayEquals(image.readBytes(),names["人生计时器/附件/${image.name}.jpg"])
             val md=names.entries.single { it.key.startsWith("人生计时器/事件/") }.value.decodeToString()
             assertTrue(md.contains(profile.id))

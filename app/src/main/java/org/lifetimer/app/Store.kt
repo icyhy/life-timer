@@ -1,6 +1,10 @@
 package org.lifetimer.app
 
 import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import java.io.File
+import java.io.Serializable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.*
@@ -18,7 +22,7 @@ data class Profile(
     val name: String = "", val relation: String = "我", val birth: String = "",
     val gender: String = "未填写", val zone: String = ZoneId.systemDefault().id,
     val retirementAge: Int = 0, val schoolYear: Int = 0
-)
+):Serializable
 
 @Entity
 data class Category(@PrimaryKey val id: String, val name: String, val rank: Int)
@@ -33,7 +37,7 @@ data class Moment(
     val anchor: String = "", val note: String = "", val template: String = "",
     val corrected: Boolean = false, val state: String = "active",
     val parent: String = "", val pinned: Boolean = false
-) {
+):Serializable {
     fun involves(personId: String) = personId == owner || personId in others.split(',')
 }
 
@@ -41,7 +45,7 @@ data class Moment(
 data class Entry(
     @PrimaryKey val id: String = uid(), val momentId: String, val date: String,
     val body: String, val picture: String = ""
-)
+):Serializable
 
 @Entity
 data class Statistic(
@@ -49,8 +53,10 @@ data class Statistic(
     val personId:String, val name:String="相聚时间", val unit:String="天",
     val formula:String="每年次数 × 年数 × 每次天数",
     val variables:String="每年次数=3\n年数=5\n每次天数=4", val eventId:String=""
-) {
-    fun evaluate(days:Long, remaining:Long?):String {
+):Serializable {
+    fun evaluate(days:Long, remaining:Long?):String = Expression.calculate(formula,inputs(days,remaining))
+    fun validateFormula() = Expression.validate(formula,inputs(0L,0L))
+    private fun inputs(days:Long, remaining:Long?):Map<String,java.math.BigDecimal> {
         val values=mutableMapOf("已过天数" to days.toBigDecimal())
         if (remaining!=null) values["剩余天数"]=remaining.toBigDecimal()
         require(variables.length<=1000) { "参数内容过长" }
@@ -62,7 +68,7 @@ data class Statistic(
             require(number.matches(Regex("-?[0-9]{1,12}([.][0-9]{1,6})?"))) { "每行输入一个变量，如 年数=5" }
             values[key]=number.toBigDecimal()
         }
-        return Expression.calculate(formula,values)
+        return values
     }
 }
 
@@ -87,6 +93,8 @@ interface LifeDao {
     @Query("UPDATE Moment SET category='' WHERE category=:id") suspend fun detach(id: String)
     @Query("UPDATE Moment SET pinned=0 WHERE pinned=1") suspend fun unpin()
     @Query("UPDATE Moment SET unit=:unit WHERE id=:id") suspend fun setUnit(id: String, unit: String)
+    @Query("SELECT * FROM Entry ORDER BY date DESC, rowid DESC") suspend fun backupEntries(): List<Entry>
+    @Query("SELECT * FROM Statistic ORDER BY rowid") suspend fun backupStatistics(): List<Statistic>
 }
 
 @Database(entities=[Moment::class,Profile::class,Category::class,Entry::class,Statistic::class], version=1)
@@ -123,12 +131,35 @@ data class Snapshot(
 
     fun validate(event: Moment) {
         require(event.title.isNotBlank()) { "请填写事件名称" }
+        val visiting=hashSetOf<String>()
+        val done=hashSetOf<String>()
+        val pending=ArrayDeque<Pair<Moment,Boolean>>()
+        pending.addLast(event to false)
+        while(pending.isNotEmpty()) {
+            val (node,leaving)=pending.removeLast()
+            if(leaving) { visiting.remove(node.id); done.add(node.id); continue }
+            if(node.id in done) continue
+            require(visiting.add(node.id)) { "上级或参照事件不能循环引用" }
+            pending.addLast(node to true)
+            val links=listOfNotNull(node.parent.takeIf(String::isNotEmpty),node.anchor.takeIf { node.kind=="相对" })
+            for(id in links.distinct()) {
+                val dependency=if(id==event.id) event else byId[id]
+                require(dependency!=null && (node.state!="active" || dependency.state=="active")) { "请先恢复或选择有效的上级、参照事件" }
+                pending.addLast(dependency to false)
+            }
+        }
         val goal = target(event)
         require(goal.first.year in 1..9999 && goal.last.year in 1..9999) { "年份超出范围" }
         if (event.start.isNotBlank()) {
             require(goal.first == goal.last && LocalDate.parse(event.start) < goal.first) {
                 "进度需要明确的目标日，且起点要早于目标"
             }
+        }
+    }
+
+    fun validateActive()=events.filter { it.state=="active" }.forEach {
+        try { validate(it) } catch (e:Exception) {
+            throw IllegalArgumentException("「${it.title}」：${e.message}",e)
         }
     }
 }
@@ -151,51 +182,34 @@ class LifeStore(private val db: LifeDb) {
         require(p.retirementAge in 0..120) { "计划退休年龄无效" }
         require(p.schoolYear==0 || (dob!=null && p.schoolYear in (dob.year+1)..(dob.year+25))) { "入学年份与生日不符" }
         val rows = dao.all()
-        val existing = rows.filter { it.owner == p.id }
-        require(dob != null || existing.none { it.kind == "年龄" && (it.template.isEmpty() || it.corrected) }) {
-            "已有年龄事件依赖生日，请先改为固定日期"
-        }
+        val before=Snapshot(dao.profiles(),dao.tags(),rows)
+        val changes=before.profileChanges(p).associateBy { it.after.id }
+        before.copy(people=before.people.filterNot { it.id==p.id }+p,
+            events=rows.filterNot { it.id in changes }+changes.values.map { it.after }).validateActive()
         dao.write(p)
-        val tags = dao.tags().map { it.id }.toSet()
-        val seeds = CalendarEngine.templates(dob,p.relation=="孩子",p.retirementAge,p.schoolYear)
-        val old = existing.filter { it.template.isNotEmpty() && !it.corrected }.associateBy { it.template }
-        val keys = seeds.map { it.key }.toSet()
-        for ((key, event) in old) {
-            if (key !in keys && event.state=="active") {
-                require(rows.none { it.state=="active" && (it.anchor==event.id || it.parent==event.id) }) {
-                    "请先处理与「${event.title}」关联的子事件或相对时间"
-                }
-                dao.write(event.copy(state="inactive",pinned=false))
-            }
-        }
-        var added=0
-        for (seed in seeds) {
-            val stable = UUID.nameUUIDFromBytes("life:${p.id}:${seed.key}".toByteArray()).toString()
-            val before = rows.find { it.id == stable }
-            if (!CalendarEngine.shouldRefresh(before != null, before?.corrected==true,
-                    before != null && before.state !in setOf("active","inactive"))) continue
-            val moment = before ?: Moment(id=stable,owner=p.id,template=seed.key,
-                category=seed.category.takeIf { it in tags }.orEmpty())
-            if (before==null) added++
-            dao.write(moment.copy(title=p.name+seed.title,kind=seed.kind,value=seed.value,
-                zone=p.zone,estimated=seed.estimate,state="active"))
-        }
-        added
+        changes.values.forEach { dao.write(it.after) }
+        changes.values.count { it.before==null }
     }
 
-    suspend fun saveEvent(m: Moment) = db.withTransaction {
+    suspend fun saveEvent(m: Moment) { writeEvent(m,false) }
+
+    suspend fun restoreAuto(m:Moment):Moment=writeEvent(m,true)
+
+    private suspend fun writeEvent(m:Moment,restore:Boolean):Moment=db.withTransaction {
         val all=dao.all()
-        val snapshot=Snapshot(people=dao.profiles(),events=all.filter { it.id!=m.id } + m)
-        snapshot.validate(m)
-        for (other in all) {
-            if (other.state=="active" && other.kind=="相对" && other.id!=m.id) {
-                require(runCatching { snapshot.validate(other) }.isSuccess) {
-                    "修改会使「${other.title}」的进度或日期无效，请先调整关联"
-                }
-            }
+        val before=all.find { it.id==m.id }
+        require(m.state=="active" && (before==null || before.state=="active")) { "请先恢复此事件" }
+        require(before==null || before.template.isEmpty() || (m.owner==before.owner && m.template==before.template)) { "自动事件不能更换所属人物" }
+        val snapshot=Snapshot(people=dao.profiles(),events=all)
+        val next=when {
+            restore -> snapshot.autoTime(m)
+            before!=null -> m.copy(corrected=m.corrected || m.editedFrom(before).corrected)
+            else -> m
         }
-        if (m.pinned) dao.unpin()
-        dao.write(m)
+        snapshot.copy(events=all.filterNot { it.id==m.id }+next).validateActive()
+        if(next.pinned) dao.unpin()
+        dao.write(next)
+        next
     }
 
     suspend fun dropCategory(tag: Category) = db.withTransaction {
@@ -211,24 +225,20 @@ class LifeStore(private val db: LifeDb) {
     }
 
     suspend fun setState(moment: Moment, state: String) = db.withTransaction {
-        if (state!="active") {
-            require(dao.all().none { it.state=="active" && (it.anchor==moment.id || it.parent==moment.id) }) {
-                "其他事件仍引用此事件，请先调整关联"
-            }
-        } else {
-            val active=dao.all().filter { it.state=="active" }
-            require(listOf(moment.parent,moment.anchor).all { id -> id.isEmpty() || active.any { it.id==id } }) {
-                "请先恢复关联的上级事件或参照事件"
-            }
-            Snapshot(people=dao.profiles(), events=active).validate(moment)
-        }
-        dao.write(moment.copy(state=state,pinned=false))
+        require(state in listOf("active","cancelled","deleted")) { "无效的事件状态" }
+        val snapshot=Snapshot(people=dao.profiles(),events=dao.all())
+        val current=requireNotNull(snapshot.byId[moment.id]) { "事件不存在" }
+        val base=if(state=="active" && !current.corrected && current.template.isNotEmpty()) snapshot.autoTime(current) else current
+        val next=base.copy(state=state,pinned=false)
+        snapshot.copy(events=snapshot.events.filterNot { it.id==next.id }+next).validateActive()
+        dao.write(next)
     }
 
     suspend fun switchUnit(m: Moment, unit: String) = dao.setUnit(m.id,unit)
     suspend fun pin(m: Moment) = db.withTransaction {
+        val current=requireNotNull(dao.all().find { it.id==m.id && it.state=="active" }) { "请先恢复此事件" }
         dao.unpin()
-        dao.write(m.copy(pinned=!m.pinned))
+        dao.write(current.copy(pinned=!current.pinned))
     }
     suspend fun statistic(item: Statistic) = dao.write(item)
     suspend fun removeStatistic(item: Statistic) = dao.remove(item)
@@ -237,9 +247,24 @@ class LifeStore(private val db: LifeDb) {
 }
 
 class LifeViewModel(app: Application): AndroidViewModel(app) {
+    val edits=EditSession(File(app.noBackupFilesDir,"edit-drafts")) { uri ->
+        runCatching { app.contentResolver.releasePersistableUriPermission(Uri.parse(uri),Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    }
+    fun submit(action:suspend LifeStore.()->Unit) {
+        if(!edits.beginSave()) return
+        viewModelScope.launch {
+            try { store.action(); edits.finish() }
+            catch(e:CancellationException) { throw e }
+            catch(e:Exception) { edits.failed(e.localizedMessage ?: "保存失败，请重试") }
+        }
+    }
     private val db = Room.databaseBuilder(app,LifeDb::class.java,"life-timer.db").build()
     val store = LifeStore(db)
+    internal suspend fun restoreBackup(backup:ReadBackup,preview:BackupPreview,photos:File) {
+        RestoreRoom.confirm(db,backup,preview,photos)
+    }
     val snapshot = flow {
+        RestoreRoom.recover(db,File(app.filesDir,"photos"))
         store.initialize()
         emitAll(store.state)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Snapshot())
