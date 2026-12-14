@@ -5,12 +5,12 @@ import java.time.LocalDate
 internal data class MemorySource(val id:String,val owner:String,val kind:String,val date:LocalDate,
     val title:String,val body:String,val ref:MemoryRef)
 
-private fun Moment.revision()=token(id,title,kind,value,extra,zone,estimated.toString(),start,category,owner,
+internal fun Moment.revision()=token(id,title,kind,value,extra,zone,estimated.toString(),start,category,owner,
     others,anchor,note,template,corrected.toString(),state,parent,cover)
 
-private fun Snapshot.dependencies(event:Moment):Set<String> = buildSet {
+internal fun Snapshot.dependencies(event:Moment,eventType:String="event"):Set<String> = buildSet {
     var current=event
-    while(add(token("event",current.id))) {
+    while(add(token(eventType,current.id))) {
         if(current.kind=="年龄") add(token("birth",current.owner))
         if(current.kind!="相对") break
         current=byId[current.anchor] ?: break
@@ -52,13 +52,16 @@ internal class HomeDao(private val raw:LifeDao,private val home:HomeFile):LifeDa
     }
     override suspend fun write(value:Moment) {
         revoke("event",value.id) { raw.all().find { it.id==value.id }?.copy(pinned=value.pinned,unit=value.unit)!=value }
+        revoke("photo-event",value.id) { raw.all().find { it.id==value.id }?.copy(pinned=value.pinned,unit=value.unit,cover=value.cover)!=value }
         raw.write(value)
     }
     override suspend fun write(value:Profile) {
         revoke("birth",value.id) { raw.profiles().find { it.id==value.id }?.birth!=value.birth }; raw.write(value)
     }
     override suspend fun detach(id:String) {
-        if(home.state.value.grants.isNotEmpty()) raw.all().filter { it.category==id }.forEach { revoke("event",it.id) { true } }
+        if(home.state.value.grants.isNotEmpty()) raw.all().filter { it.category==id }.forEach {
+            revoke("event",it.id) { true }; revoke("photo-event",it.id) { true }
+        }
         raw.detach(id)
     }
 }

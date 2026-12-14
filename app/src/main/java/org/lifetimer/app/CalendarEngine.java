@@ -24,6 +24,11 @@ public final class CalendarEngine {
             this.label = label;
             this.estimate = estimate || !first.equals(last);
         }
+        public boolean anniversaryAt(Instant now) {
+            LocalDate today = now.atZone(zone).toLocalDate();
+            return !estimate && !today.isBefore(first) && MonthDay.from(today).equals(MonthDay.from(first))
+                && (instant == null || !now.isBefore(instant));
+        }
         public Phase phase(Instant now) {
             LocalDate today = now.atZone(zone).toLocalDate();
             if (instant != null) {

@@ -1,6 +1,12 @@
 # Life Timer 开发交接
 
-## 当前交接 · 2026-12-14 · v0.5.0（7）本地试用版
+## 当前交接 · 2026-12-14 · v0.5.1（8）本地试用版
+
+从 `92b198c` 分出，见[项目方案 §6.6](LifeTimer-Plan.md)与[验收记录](VERIFICATION.md)。`CalendarEngine.Target.anniversaryAt` 按当地日期判断。`AnniversaryPhotos.kt` 和 `MemorySources.kt` 负责照片授权、来源校验和变更撤销。`AnniversarySettings.kt` 提供逐张选择，`AnniversaryReader.kt` 提供重看及原文阅读。照片直接复用已有手记，未加入相框端和新传输路径。原有文字回忆只读取文字。Room 保持 v2。
+
+使用 Python 3.12 运行 `python3.12 -m unittest discover -s tests -p '*_contract.py'`，随后按下文运行两套 Gradle 测试。模拟器测试关注从旧版多图手记升级后，首页默认隐藏、点击才看、开关与选图都生效、撤销及修改后不自动重授。
+
+## 上一版交接 · 2026-12-14 · v0.5.0（7）本地试用版
 
 基于 `3ffced7`，见 [验收记录](VERIFICATION.md)。`HarborModel.kt` 决定日期进度和灯光，`HarborDrawing.kt` 绘制岸景，`HarborEditor.kt` 管理预览和显式保存，`HomeMemory.kt` 按事件保存本地偏好。按 `python3.12 -m unittest discover -s tests -p '*_contract.py'` 验证页面接线，再按下文执行 Gradle。`tests/m5_contract.py` 属于此次首页改动。Room 仍为 v2。
 

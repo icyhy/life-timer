@@ -435,6 +435,17 @@ class LifeViewModel(app: Application): AndroidViewModel(app) {
             catch(ex:Exception) { messages.emit("未能选入，请检查记录后重试。") }
         }
     }
+    internal suspend fun saveAnniversary(owner:String,on:Boolean,selected:Set<MemoryRef>,original:Set<MemoryRef>) {
+        db.withTransaction {
+            val latest=RestoreRoom.snapshot(db.dao())
+            check(latest.byId[owner]?.state=="active") { "事件已变化" }
+            val pool=latest.anniversaryPhotos(owner)
+            home.update {
+                check(it.photoGrants(owner)==original) { "照片许可已变化，请重新选择" }
+                it.replacePhotos(owner,on,selected,pool)
+            }
+        }
+    }
     private val db = Room.databaseBuilder(app,LifeDb::class.java,"life-timer.db").addMigrations(MIGRATION_1_2).build().also {
         it.homeDao=HomeDao(it.rawDao(),home)
     }

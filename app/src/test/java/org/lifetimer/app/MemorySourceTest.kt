@@ -9,7 +9,7 @@ import kotlinx.coroutines.runBlocking
 
 class MemorySourceTest {
     private val event=Moment(id="root",zone="America/Los_Angeles",title="目标")
-    private val old=Entry(id="j",momentId=event.id,date="2026-12-13",body="旧手记\n第二段")
+    private val old=Entry(id="j",momentId=event.id,date="2026-12-13",body="旧手记\n第二段",picture="aa")
     private val child=event.copy(id="m",parent=event.id,title="节点",value=old.date)
     private val data=Snapshot(events=listOf(event,child),entries=listOf(old))
     private val day=LocalDate.parse("2026-12-14")
@@ -59,6 +59,16 @@ class MemorySourceTest {
             guarded.write(old.copy(body="同步修改")); guarded.write(old); revoked()
             grant(); guarded.markEntry(old.id,true); guarded.markEntry(old.id,false); revoked()
             grant(); guarded.write(event.copy(state="cancelled")); guarded.write(event); revoked()
+            val pool=data.anniversaryPhotos(event.id)
+            fun authorizePhoto()=home.update { it.replacePhotos(event.id,true,setOf(pool.single().ref),pool) }
+            fun photoRevoked()=assertTrue(HomeFile(file).state.value.readablePhotos(event.id,pool).isEmpty())
+            authorizePhoto(); guarded.write(event.copy(cover="aa"))
+            assertEquals(pool,home.state.value.readablePhotos(event.id,data.copy(events=listOf(parent)).anniversaryPhotos(event.id)))
+            guarded.write(old.copy(body="同步修改")); guarded.write(old); photoRevoked()
+            authorizePhoto(); guarded.markEntry(old.id,true); guarded.markEntry(old.id,false); photoRevoked()
+            for(state in listOf("cancelled","deleted")) {
+                authorizePhoto(); guarded.write(event.copy(state=state)); guarded.write(event); photoRevoked()
+            }
         } finally { folder.deleteRecursively() }; Unit
     }
 }

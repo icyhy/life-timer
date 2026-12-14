@@ -76,6 +76,7 @@ internal fun LifeTimer(vm: LifeViewModel,clock:ForegroundClock) {
     var past by rememberSaveable { mutableStateOf(false) }
     var focus by rememberSaveable { mutableStateOf("") }
     var opened by rememberSaveable { mutableStateOf("") }
+    var photoOwner by rememberSaveable { mutableStateOf("") }
     var listing by rememberSaveable { mutableStateOf(false) }
     val pagesState=rememberSaveableStateHolder()
     var week by rememberSaveable { mutableStateOf("") }
@@ -121,13 +122,14 @@ internal fun LifeTimer(vm: LifeViewModel,clock:ForegroundClock) {
     fun close() {
         when {
             editing!=null -> vm.edits.requestClose()
+            photoOwner.isNotEmpty() -> photoOwner=""
             listing -> listing=false
             opened.isNotEmpty() -> opened=""
             week.isNotEmpty() && tab==2 -> { week="";tab=1 }
             else -> tab=0
         }
     }
-    val overlay=editing!=null || listing || current!=null
+    val overlay=editing!=null || listing || current!=null || photoOwner.isNotEmpty()
     BackHandler(overlay || tab!=0) { close() }
     Scaffold(contentWindowInsets=WindowInsets.safeDrawing,
         snackbarHost={SnackbarHost(snackbar)},
@@ -154,14 +156,15 @@ internal fun LifeTimer(vm: LifeViewModel,clock:ForegroundClock) {
                     }
                 }
                 listing -> EventList(events,data,::close,{ show(it) }) { edit(Moment()) }
-                current!=null -> Detail(current,data,vm,::close,::edit,::select)
+                photoOwner.isNotEmpty() -> key(photoOwner) { AnniversaryReader(photoOwner,data,vm,::close) }
+                current!=null -> Detail(current,data,vm,::close,::edit,::select) { photoOwner=current.moment.id }
                 tab==1 || editing is Statistic -> pagesState.SaveableStateProvider("weeks") {
                     Weeks(data,vm,{ person,start ->
                         pagesState.removeState("weekTimeline");weekPerson=person;week=start.toString();tab=2
                     }) { vm.edits.open(Profile()) }
                 }
                 tab==0 -> ClockPage(events,data,past,focus,now,
-                    { past=it; focus="_" },{ focus=it },{ listing=true },::edit,::select,vm)
+                    { past=it; focus="_" },{ focus=it },{ listing=true },::edit,::select,vm) { photoOwner=it }
                 tab==2 -> pagesState.SaveableStateProvider(if(week.isEmpty()) "timeline" else "weekTimeline") {
                     Timeline(data,vm,if(week.isEmpty()) "" else weekPerson,week,if(week.isEmpty()) null else ::close,::select)
                 }
@@ -269,7 +272,7 @@ internal fun Lake(past:Boolean,scene:Scene,still:Boolean,harbor:HarborFrame?=nul
 @Composable
 fun ClockPage(all:List<Dated>,data:Snapshot,past:Boolean,focus:String,now:Instant,
     switch:(Boolean)->Unit,focusOn:(String)->Unit,list:()->Unit,edit:(Moment)->Unit,
-    detail:(Moment)->Unit,vm:LifeViewModel) {
+    detail:(Moment)->Unit,vm:LifeViewModel,readPhotos:(String)->Unit) {
     val items=all.filter { (it.phase==Phase.PAST)==past && (it.moment.parent.isEmpty() || it.moment.pinned || it.moment.id==focus) }
         .sortedWith(compareByDescending<Dated> { it.moment.pinned }
             .thenBy { it.phase==Phase.PENDING }
@@ -361,6 +364,10 @@ fun ClockPage(all:List<Dated>,data:Snapshot,past:Boolean,focus:String,now:Instan
                                     Text(if(d.phase==Phase.PENDING) "确认、延期或取消  ›" else
                                         listOfNotNull(goal.label.takeIf { goal.first==goal.last },data.tagsById[m.category]?.name,
                                             if(goal.estimate) "预估" else null).joinToString("   ·   ")+"  ›",color=secondaryInk)
+                                }
+                                if(foreground && i==pager.settledPage && !pager.isScrollInProgress && goal.anniversaryAt(now)
+                                    && availablePhotos(m.id,data,home).isNotEmpty()) {
+                                    TextButton(onClick={readPhotos(m.id)}) { Text("时光照片  ›",color=secondaryInk) }
                                 }
                                 if(foreground && home.enabled && i==pager.settledPage && !pager.isScrollInProgress) {
                                     ClockMemory(data,m.id,now.atZone(goal.zone).toLocalDate(),home,vm,night,readingHash) { readingHash=it }

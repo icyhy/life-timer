@@ -85,7 +85,6 @@ internal fun ClockMemory(data:Snapshot,owner:String,day:LocalDate,home:HomePrefs
                 Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                     Text(source.title,fontSize=20.sp); Text(dateLabel,color=Quiet)
                     if(source.body.isNotBlank()) Text(source.body)
-                    if(source.kind=="手记") data.entries.find { it.id==source.id }?.images()?.forEach { Photo(it.id,it.caption) }
                 }
             },confirmButton={TextButton(onClick={read("")}) { Text("回到时光") }},dismissButton={
                 TextButton(onClick={hiding=true;read("");vm.allowMemory(source,false)}) { Text("隐藏这条") }

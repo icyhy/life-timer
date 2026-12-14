@@ -23,6 +23,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
 import java.time.*
 import java.time.temporal.ChronoUnit
@@ -270,10 +271,10 @@ internal fun copyPhoto(context:Context,uri:Uri,dest:File,remaining:Long=BackupZi
 }
 
 @Composable
-fun Photo(name:String,caption:String="",draftFile:File?=null) {
+fun Photo(name:String,caption:String="",draftFile:File?=null,reading:Boolean=false) {
     var full by rememberSaveable(name) { mutableStateOf(false) }
     Column(Modifier.clickable(onClickLabel="查看原图") { full=true }) {
-        PhotoBitmap(name,caption,draftFile,false)
+        PhotoBitmap(name,caption,draftFile,false,reading)
         if(caption.isNotBlank()) Text(caption,color=Quiet)
     }
     if(full) androidx.compose.ui.window.Dialog(onDismissRequest={full=false},
@@ -287,22 +288,22 @@ fun Photo(name:String,caption:String="",draftFile:File?=null) {
 }
 
 @Composable
-private fun PhotoBitmap(name:String,caption:String,draftFile:File?,full:Boolean) {
+internal fun PhotoBitmap(name:String,caption:String,draftFile:File?,full:Boolean,reading:Boolean=false) {
     val context=LocalContext.current
     var attempt by remember(name) { mutableIntStateOf(0) }
     var loading by remember(name) { mutableStateOf(true) }
     var bitmap by remember(name) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(name,attempt,full,draftFile) {
+    LaunchedEffect(name,attempt,full,reading,draftFile) {
         loading=true
         bitmap=try { withContext(Dispatchers.IO) {
             val source=draftFile ?: File(context.filesDir,"photos/$name")
             if(!source.isFile) return@withContext null
             val path=source.path
             val thumb=File(context.cacheDir,"thumb-$name-${source.length()}-${source.lastModified()}.jpg")
-            if(!full && draftFile==null && thumb.isFile) BitmapFactory.decodeFile(thumb.path)?.let { return@withContext it }
+            if(!full && !reading && draftFile==null && thumb.isFile) BitmapFactory.decodeFile(thumb.path)?.let { return@withContext it }
             val opts=BitmapFactory.Options().apply { inJustDecodeBounds=true }
             BitmapFactory.decodeFile(path,opts)
-            val limit=if(full) 2400 else 384
+            val limit=if(full) 2400 else if(reading) 1440 else 384
             while(maxOf(opts.outWidth,opts.outHeight)/opts.inSampleSize.coerceAtLeast(1)>limit) {
                 opts.inSampleSize=opts.inSampleSize.coerceAtLeast(1)*2
             }
@@ -324,7 +325,7 @@ private fun PhotoBitmap(name:String,caption:String,draftFile:File?,full:Boolean)
             }
             Bitmap.createBitmap(original,0,0,original.width,original.height,transform,true).also { oriented ->
                 if(oriented!==original) original.recycle()
-                if(!full && draftFile==null) runCatching {
+                if(!full && !reading && draftFile==null) runCatching {
                     val temp=File.createTempFile("thumb-",".part",context.cacheDir)
                     try { if(temp.outputStream().use { oriented.compress(Bitmap.CompressFormat.JPEG,85,it) }) temp.renameTo(thumb) }
                     finally { temp.delete() }
@@ -335,15 +336,19 @@ private fun PhotoBitmap(name:String,caption:String,draftFile:File?,full:Boolean)
     }
     bitmap?.let {
         Image(it.asImageBitmap(),contentDescription=caption.ifEmpty { "手记照片" },contentScale=ContentScale.Fit,
-            modifier=if(full) Modifier.fillMaxSize() else Modifier.fillMaxWidth().heightIn(max=180.dp).clip(RoundedCornerShape(12.dp)))
+            modifier=if(full) Modifier.fillMaxSize() else Modifier.fillMaxWidth().heightIn(max=if(reading) 420.dp else 180.dp).clip(RoundedCornerShape(12.dp)))
     } ?: Column { Text(if(loading) "正在读取照片…" else "照片缺失或已损坏，请在「编辑手记」中重新选择",color=if(full) Paper else Quiet)
         if(!loading) Button(onClick={attempt++}) { Text("重试读取") }
     }
 }
 
 @Composable
-fun Detail(d:Dated,data:Snapshot,vm:LifeViewModel,close:()->Unit,edit:(Moment)->Unit,select:(Moment)->Unit) {
+fun Detail(d:Dated,data:Snapshot,vm:LifeViewModel,close:()->Unit,edit:(Moment)->Unit,select:(Moment)->Unit,readPhotos:()->Unit) {
     val m=d.moment
+    var managingPhotos by rememberSaveable(m.id) { mutableStateOf(false) }
+    if(managingPhotos) {
+        AnniversarySettings(m,data,vm) { managingPhotos=false }; return
+    }
     var deleting by remember(m.id) { mutableStateOf(false) }
     var trash by remember(m.id) { mutableStateOf<Entry?>(null) }
     val entries=data.entries.filter { !it.deleted && it.momentId==m.id }
@@ -384,6 +389,9 @@ fun Detail(d:Dated,data:Snapshot,vm:LifeViewModel,close:()->Unit,edit:(Moment)->
             zone=m.zone,kind="相对",anchor=m.id,value="-100",estimated=m.estimated))}) { Text("＋ 添加子事件或里程碑") }
         HorizontalDivider()
         Text("相册 · ${album.size} 张",fontSize=19.sp)
+        TextButton(onClick={managingPhotos=true}) { Text("纪念日照片 · 管理选择") }
+        val home by vm.home.state.collectAsStateWithLifecycle()
+        if(availablePhotos(m.id,data,home).isNotEmpty()) TextButton(onClick=readPhotos) { Text("重看时光照片  ›") }
         if(album.isNotEmpty()) LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             items(album) { image -> Column(Modifier.width(144.dp)) {
                 Photo(image.id,image.caption)
