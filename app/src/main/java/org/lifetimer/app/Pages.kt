@@ -32,6 +32,8 @@ import kotlinx.coroutines.*
 fun Settings(data:Snapshot,vm:LifeViewModel,edit:(Profile)->Unit) {
     var tag by remember { mutableStateOf<Category?>(null) }
     Form("我的") {
+        HomeSettings(vm)
+        HorizontalDivider()
         Text("人物档案",fontSize=19.sp)
         data.people.forEach { p ->
             ListItem(headlineContent={Text(p.name)},supportingContent={Text(p.relation+"　"+p.birth)},
@@ -345,6 +347,8 @@ fun Detail(d:Dated,data:Snapshot,vm:LifeViewModel,close:()->Unit,edit:(Moment)->
     var deleting by remember(m.id) { mutableStateOf(false) }
     var trash by remember(m.id) { mutableStateOf<Entry?>(null) }
     val entries=data.entries.filter { !it.deleted && it.momentId==m.id }
+    val day=LocalWallTime.current.withZoneSameInstant(d.target.zone).toLocalDate()
+    val sources=remember(data,m.id,day) { data.memories(m.id,day).associateBy { it.kind to it.id } }
     val album=entries.flatMap { it.images() }
     Form("事件详情",close) {
         Text(m.title,fontSize=28.sp,fontFamily=FontFamily.Serif)
@@ -362,6 +366,7 @@ fun Detail(d:Dated,data:Snapshot,vm:LifeViewModel,close:()->Unit,edit:(Moment)->
             TextButton(onClick={deleting=true}) { Text("移至回收站",color=Ember) }
         }
         PosterButton(d,vm)
+        Text("首页回忆只展示逐条选入的旧记录。可在「我的」开启或关闭；修改、取消或回收后需要重新选入。",color=Quiet)
         data.byId[m.parent]?.takeIf { it.state=="active" }?.let { parent ->
             TextButton(onClick={select(parent)}) { Text("‹ "+parent.title) }
         }
@@ -372,6 +377,7 @@ fun Detail(d:Dated,data:Snapshot,vm:LifeViewModel,close:()->Unit,edit:(Moment)->
             ListItem(headlineContent={Text(child.title)},supportingContent={Text(goal?.label?:"请校正日期")},
                 trailingContent={Text(goal?.count(LocalWallTime.current.toInstant(),child.unit).orEmpty())},
                 modifier=Modifier.clickable { select(child) })
+            MemoryPermission(sources["里程碑" to child.id],vm)
         }
         TextButton(onClick={edit(Moment(parent=m.id,owner=m.owner,others=m.others,category=m.category,
             zone=m.zone,kind="相对",anchor=m.id,value="-100",estimated=m.estimated))}) { Text("＋ 添加子事件或里程碑") }
@@ -390,6 +396,7 @@ fun Detail(d:Dated,data:Snapshot,vm:LifeViewModel,close:()->Unit,edit:(Moment)->
             Text(entry.date,color=Quiet)
             entry.images().firstOrNull()?.let { Photo(it.id,it.caption) }
             if(entry.body.isNotEmpty()) Text(entry.body)
+            MemoryPermission(sources["手记" to entry.id],vm)
             ActionRow { TextButton(onClick={vm.edits.open(entry)}) { Text("编辑手记") }
                 TextButton(onClick={trash=entry}) { Text("回收手记") } }
             HorizontalDivider()

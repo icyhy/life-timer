@@ -116,7 +116,9 @@ val MIGRATION_1_2=object:androidx.room.migration.Migration(1,2) {
 
 @Database(entities=[Moment::class,Profile::class,Category::class,Entry::class,Statistic::class], version=2)
 abstract class LifeDb: RoomDatabase() {
-    abstract fun dao(): LifeDao
+    abstract fun rawDao(): LifeDao
+    internal var homeDao:LifeDao?=null
+    fun dao():LifeDao=homeDao ?: rawDao()
 }
 
 data class Snapshot(
@@ -294,8 +296,8 @@ class LifeStore(private val db: LifeDb) {
         if(event.cover.isNotEmpty() && previous?.images()?.any { it.id==event.cover }==true &&
             dao.backupEntries().none { it.momentId==event.id && it.images().any { photo -> photo.id==event.cover } }) dao.write(event.copy(cover=""))
     }
-    suspend fun removeEntry(item:Entry)=dao.markEntry(item.id,true)
-    suspend fun restoreEntry(item:Entry)=dao.markEntry(item.id,false)
+    suspend fun removeEntry(item:Entry)=db.withTransaction { dao.markEntry(item.id,true) }
+    suspend fun restoreEntry(item:Entry)=db.withTransaction { dao.markEntry(item.id,false) }
     suspend fun setCover(momentId:String,id:String)=db.withTransaction {
         val event=dao.all().single { it.id==momentId && it.state=="active" }
         require(id.isEmpty() || dao.backupEntries().any { !it.deleted && it.momentId==momentId && it.images().any { photo -> photo.id==id } }) { "请选择本事件相册中的照片" }
@@ -334,6 +336,8 @@ class LifeStore(private val db: LifeDb) {
 
 class LifeViewModel(app: Application): AndroidViewModel(app) {
     private companion object {
+        private var sharedHome:HomeFile?=null
+        @Synchronized fun homeFile(app:Application)=sharedHome ?: HomeFile(File(app.noBackupFilesDir,"clock-home")).also { sharedHome=it }
         var cleaned=false
         @Synchronized fun draftDirectory(app:Application)=File(app.noBackupFilesDir,"edit-drafts").also {
             if(!cleaned) { EditSession.cleanUncheckpointedPhotos(it); cleaned=true }
@@ -409,7 +413,31 @@ class LifeViewModel(app: Application): AndroidViewModel(app) {
             catch(e:Exception) { edits.failed(e.localizedMessage ?: "保存失败，请重试") }
         }
     }
-    private val db = Room.databaseBuilder(app,LifeDb::class.java,"life-timer.db").addMigrations(MIGRATION_1_2).build()
+    internal val home=homeFile(app)
+    internal fun changeHome(change:(HomePrefs)->HomePrefs) {
+        viewModelScope.launch {
+            try { withContext(Dispatchers.IO) { home.update(change) } }
+            catch(ex:java.io.IOException) { messages.emit("未能保存首页设置，请重试。") }
+        }
+    }
+    internal fun allowMemory(source:MemorySource,allow:Boolean) {
+        if(!allow) { changeHome { it.permit(source.ref,false) }; return }
+        viewModelScope.launch {
+            try {
+                db.withTransaction {
+                    val latest=RestoreRoom.snapshot(db.dao())
+                    val parent=latest.byId[source.owner] ?: error("记录已变化")
+                    val day=LocalDate.now(latest.target(parent).zone)
+                    check(latest.memories(parent.id,day).any { it.ref==source.ref })
+                    home.update { it.permit(source.ref,true) }
+                }
+            } catch(ex:CancellationException) { throw ex }
+            catch(ex:Exception) { messages.emit("未能选入，请检查记录后重试。") }
+        }
+    }
+    private val db = Room.databaseBuilder(app,LifeDb::class.java,"life-timer.db").addMigrations(MIGRATION_1_2).build().also {
+        it.homeDao=HomeDao(it.rawDao(),home)
+    }
     val store = LifeStore(db)
     internal val syncBinding=SyncBinding(app,db)
     private val receipts=app.getSharedPreferences("backup",0)

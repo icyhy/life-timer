@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>人生计时器 · 时光首页 0.4</title>
+<style>
+:root{--ink:#193f3b;--paper:#faf9f4;--gray:#49645e;--line:#ced8d1;--song:"Songti SC","STSong","Noto Serif CJK SC",serif;font:15px/1.6 "PingFang SC","Microsoft Yahei",sans-serif;color:var(--ink);background:#e9eee8}
+*{box-sizing:border-box}body,h1,h2,p{margin:0}body{min-height:100svh;display:grid;place-content:center}button,input,select{font:inherit;color:inherit;cursor:pointer;accent-color:var(--ink)}button{border:0;background:none;min-height:48px;min-width:48px;padding:0 8px;touch-action:manipulation;border-radius:11px}button:hover{background:#80978b22}button:focus-visible,select:focus-visible{outline:2px solid #ce6430;outline-offset:-2px}svg{vertical-align:middle}main{display:flex;align-items:center;gap:clamp(30px,6vw,96px);padding:18px}article{position:relative;width:clamp(342px,45svh,410px);height:clamp(670px,94svh,862px);border-radius:32px;background:var(--paper);overflow:hidden;box-shadow:0 18px 50px #17342c20,0 0 0 1px #162b260c;display:flex;flex-direction:column;container-type:inline-size}
+#clock{position:relative;isolation:isolate;flex:1;container-type:size;color:var(--fg);touch-action:pan-y}#art,#art svg{position:absolute;inset:0;width:100%;height:100%;z-index:-1}#art:after{content:'';position:absolute;inset:76% 0 0;background:linear-gradient(transparent,#0a202e55 48%,#0a202e77)}header,.row,nav,.between{display:flex;align-items:center;justify-content:space-between}header{padding:1.7cqh 3.6cqw 0}header .row{gap:12px;font-size:17px}header [aria-pressed=true]{font-weight:600;position:relative}header [aria-pressed=true]:after{content:'';position:absolute;bottom:2px;left:32%;right:32%;height:3px;border-radius:3px;background:var(--accent)}
+.center{position:absolute;top:11%;width:100%;text-align:center;display:grid;justify-items:center;align-content:start}#title{font:500 min(6cqw,4.1cqh)/1.4 var(--song);letter-spacing:.04em}#count{font:normal min(31cqw,17.4cqh)/1 Georgia,'Times New Roman',serif;font-variant-numeric:lining-nums;letter-spacing:-.04em;padding:0 0 0 .16em}#count small{font:normal 5.1cqw var(--song);margin-left:8px}#count.week{font-size:min(19cqw,12cqh);height:min(31cqw,17.4cqh)}#date{font-size:clamp(13px,3.65cqw,16px);letter-spacing:.07em}#memory{position:absolute;bottom:54%;width:96%;left:2%;font:normal min(4.45cqw,2.85cqh)/1.65 var(--song);letter-spacing:.025em}#memory small{display:block;font:12px/1.7 'PingFang SC',sans-serif;letter-spacing:.08em}footer{position:absolute;bottom:0;left:6%;right:6%;color:#fffdf4;font-size:13px;padding-bottom:1cqh}footer .row{margin:3px -8px 0;font-size:14px}#track{height:3px;border-radius:4px;background:#ffffff60;margin-top:7px}#track div{height:100%;background:#ffdaa0;border-radius:inherit;position:relative}#track div:after{content:'';position:absolute;right:-3px;top:-2px;width:7px;height:7px;background:#ffdaa0;border-radius:50%}#pages{display:flex;align-items:center;gap:9px}#pages i{display:block;width:6px;height:6px;border-radius:5px;background:#ffffff70}#pages i.active{background:#fff7d9;width:14px}nav{padding:7px 1% 8px;background:var(--paper)}nav button{width:25%;font-size:12px;color:var(--gray)}nav span{display:block;width:56px;line-height:30px;background:transparent;border-radius:22px;margin:0 auto 2px}nav button:first-child span{background:#dceae3;color:var(--ink)}
+aside{width:308px}h1{font:500 32px/1.4 var(--song);letter-spacing:.09em;margin:8px 0 18px}aside small,.sub{color:var(--gray);font-size:13px}aside>small{letter-spacing:.12em}.group{display:flex;gap:2px;background:#dce4dd;padding:3px;border-radius:13px;margin:10px 0 18px}.group button{flex:1;padding:0 4px;font-size:14px}.group [aria-pressed=true]{background:var(--paper);box-shadow:0 1px 4px #1742381c;font-weight:600}.rule{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}.check{min-height:48px;display:flex;align-items:center;justify-content:space-between;cursor:pointer}input[type=checkbox]{width:20px;height:20px;margin:0}#msg{min-height:48px;font-size:14px;color:var(--gray);margin-top:10px}#day{font-variant-numeric:tabular-nums;font-size:14px}.minor{font-size:14px;text-decoration:underline;text-underline-offset:4px}#more{scroll-margin:12px}select,input[type=text],input[type=date]{padding:8px 9px;border:1px solid #b4c3ba;border-radius:8px;background:var(--paper);min-height:46px;max-width:100%}dialog{background:var(--paper);color:var(--ink);width:min(94vw,400px);padding:20px 23px 26px;border:0;border-radius:22px;max-height:88svh;overflow:auto}dialog::backdrop{background:#0d28255e}h2{font:600 23px var(--song)}dialog p{margin:15px 0;white-space:pre-wrap;overflow-wrap:anywhere}dialog .entry{font:19px/2 var(--song);padding-block:12px}dialog .item{display:flex;justify-content:space-between;align-items:center;text-align:left;width:100%;min-height:60px;border-bottom:1px solid var(--line);border-radius:0;gap:8px;padding:6px 0;overflow-wrap:anywhere}.item small{font-size:12px;color:var(--gray);white-space:nowrap}.primary{background:var(--ink);color:white;width:100%;margin-top:18px}.primary:hover{background:#326059}form input{display:block;width:100%;margin:5px 0 12px}button[disabled]{opacity:.6;cursor:default}.waves{animation:wave 3.2s ease-in-out 1}@keyframes wave{50%{transform:translateX(5px);opacity:.55}}@media(prefers-reduced-motion:reduce){.waves{animation:none}}
+@media(max-width:775px){body{display:block}main{display:flex;flex-direction:column;gap:0;padding:0 0 24px}article{width:min(100%,414px);height:clamp(630px,calc(100svh - 130px),850px);border-radius:0 0 20px 20px;box-shadow:0 4px 16px #17342c13}aside{display:contents}aside>*{width:min(94vw,390px);order:2}aside h1,aside>.legend{display:none}aside>.group{order:1;margin:8px auto 0}aside>.group+.group{margin-top:5px}#more{margin-top:12px}aside>.rule{margin-top:14px}#more:before{content:'时光首页 0.4　·　虚构资料';display:block;color:var(--gray);font-size:13px;margin:6px 0}}
+
+.center{top:max(59px,10.5cqh);height:calc(50cqh - max(59px,10.5cqh));grid-template-rows:48px minmax(0,1fr) 48px 54px;align-content:stretch;align-items:center}
+#count,#count.week{height:100%;min-height:0;display:flex;align-items:baseline;justify-content:center;line-height:1;align-self:center;align-items:center;font-size:min(30cqw,16.5cqh,calc(39.5cqh - 153px))}
+#count small{align-self:center;transform:translateY(.95em);letter-spacing:normal}#count.week{font-size:min(19cqw,11cqh)}#count.week small{transform:translateY(.4em);margin:0 4px}
+#memory{position:static;width:100%;font-size:clamp(14px,4.25cqw,18px);line-height:1.5}#memory small{font-size:13px;margin-top:3px}nav button,.sub,aside small{font-size:14px}aside .sub{line-height:1.75}#more{color:#294a44}
+@media(max-width:775px){article{height:clamp(674px,calc(100svh - 130px),850px)}aside>.group{margin-top:12px}aside>.group+.group{margin-top:5px}#more{padding:0 5px}}
+</style>
+<main><article aria-label="时光首页"><section id="clock"><div id="art" aria-hidden="true"></div>
+<header><button id="list" aria-label="全部事件"></button><div class="row"><button id="past">过去</button><button id="future">未来</button></div><button id="new" aria-label="新建事件"></button></header>
+<div class="center"><button id="title"></button><button id="count" title="切换天与周"></button><button id="date"></button><button id="memory"></button></div>
+<footer><div id="progress"><div class="between"><span id="stage"></span><span id="pct"></span></div><div id="track"><div></div></div></div><div class="row"><button id="detail">事件详情　›</button><button id="pages" aria-label="下一个事件"></button><button id="pin">置顶</button></div></footer>
+</section><nav aria-label="应用导航"></nav></article>
+<aside><small class="legend">人生计时器　/　0.4　交互原型</small><h1>时光首页</h1><p class="legend sub">同一件事，看看一天里的不同光景。</p>
+<div class="group" id="scenes" role="group" aria-label="湖景时段"></div><div class="group" id="modes" role="group" aria-label="内容对照"><button>仅计时</button><button>带手记</button></div>
+<div id="more"><div class="between"><label for="sample">虚构样本</label><select id="sample"><option value="multi">多条记录</option><option value="one">只有一条手记</option><option value="empty">没有记录</option><option value="private">尚未授权</option></select></div>
+<label class="check">减少动态<input type="checkbox" id="still"></label><div class="row rule"><span id="day"></span><button id="tomorrow">模拟次日 ›</button></div><p id="msg" role="status"></p>
+<div class="row"><button id="manage" class="minor">管理展示权限</button><button class="minor" id="reset">重置演示</button></div><p class="sub rule">点数字切换单位，左右滑动换事件。所有修改仅在本次预览中生效。</p></div></aside></main>
+<dialog aria-labelledby="heading"><div class="row"><h2 id="heading"></h2><button aria-label="关闭" id="close">✕</button></div><div id="sheet"></div></dialog>
+<script>
+'use strict';
+const ink='#193f3b',paper='#faf9f4';
+const box=(x,y,w,h,c=paper,rd=0)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rd}" fill="${c}"/>`;
+const path=(d,c=ink,w=1.5,f='none')=>`<path d="${d}" fill="${f}" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const dot=(x,y,rad,c)=>`<circle cx="${x}" cy="${y}" r="${rad}" fill="${c}"/>`;
+const icons={clock:'M12 2a10 10 0 1 0 .01 0M12 6v6l4 2',life:'M2 18h20M5 21h14M4 15a8 8 0 0 1 16 0M12 1v2M2 5l2 2M22 5l-2 2M9 13l3-3 3 3',trail:'M5 21a3 3 0 1 0 0-6 3 3 0 1 0 0 6M8 18h10a4 4 0 1 0 0-8H7a4 4 0 0 1 0-8h8M14 5l3-3',me:'M12 3a4.5 4.5 0 1 0 .01 0M3 21a9 7 0 0 1 18 0',add:'M12 4v16M4 12h16',back:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',share:'M5 9H3v12h18V9h-2M12 15V2M7 7l5-5 5 5',list:'M8 5h13M8 12h13M8 19h13M3 5h.2M3 12h.2M3 19h.2',check:'M4 12l6 6L20 6',edit:'M4 16L17 3l4 4L8 20l-5 1zM14 6l4 4',calendar:'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4'};
+const palettes=[['#daeae7','#fff2dd','#ffb373','#ced6c7','#99b8b0','#598781','#285953','#97bab2','#173e3c'],['#d5e6ed','#fff6dc','#ffbd6e','#c7d4cf','#8faeb6','#537d8b','#294e61','#7da4b4','#193747'],['#f3decd','#fff0cd','#f2925c','#dec5a2','#bf977e','#926b5c','#704c40','#d7aa83','#452f2a']];
+palettes.push(['#b9d3db','#ffddbb','#ff9665','#d8bfa9','#aeaea0','#6f8986','#365951','#dfc4a0','#143838'],
+ ['#a6d6e4','#f7f4db','#ffbf69','#b5ceca','#82b1ae','#498986','#215b5c','#9fcfd0','#0e4146'],
+ ['#d5bec4','#ffe1bc','#f87d49','#d3a497','#b58178','#845e61','#4a424a','#ebad80','#312f40'],
+ ['#0b223e','#334c6b','#fff1cc','#435973','#324961','#21384c','#132838','#7499ad','#091d2d']);
+function lake(k,past,still){
+ const p=palettes[k].slice();
+ if(past && k>2){p[0]=['','','','#e9c7b7','#e8d7c0','#e9afa1','#301f42'][k];p[6]=k===6?'#251d35':'#664c42';p[7]=k===6?'#89769c':'#deaa91';p[8]=k===6?'#1c1427':'#432b2d'}
+ const G=(name,stops)=>`<linearGradient id="${name}" x1="0%" y1="0%" x2="0%" y2="100%">${stops.map(([i,c])=>`<stop offset="${i}" stop-color="${c}"/>`).join('')}</linearGradient>`;
+ let seed=607;function random(){seed=(seed*16807)%2147483647;return seed/2147483647}
+ let s='<defs>'+G('sky',[[0,p[0]],[.81,p[1]],[1,k===6?'#547a92':'#ffdfad']])+G('water',[[0,p[7]],[.46,p[6]],[1,p[8]]])+'</defs>'+box(0,0,390,503,'url(#sky)') ;
+ const h=[407,407,407,424,399,426,399][k];
+ if(k===6){for(let i=0;i<76;i++){let x=random()*390,y=random()*420;if(y<74||y>338||x<55||x>335)s+=dot(x,y,.35+random()*.85,'#fffbdd')}
+ s+='<g opacity=".08">'+dot(271,h,45,p[2])+dot(271,h,33,p[2])+'</g>'}
+ s+=dot(271,h,k===6?22:34,p[2]);
+ for(let j=0;j<(k===6?0:3);j++)s+=`<g transform="translate(${77+j*23} ${397-[0,18,11][j]}) scale(${[.78,.95,.55][j]})">${path('M-10 -3 Q-4 -3 0 2 Q4 -5 10 -6',p[6],1.4)}</g>`;
+ function hill(xs,y,col,trees){
+ let d='M0 '+y,forest='';
+ for(let i=0;i<=390;i+=2){let n=Math.min(5,Math.floor(i/65)),u=(i-65*n)/65,b=xs[n]*(1-u)+xs[n+1]*u +Math.sin(i*.05)*3+Math.sin(i*.15)*1.4+random()*2;
+ b=Math.min(b,y);d+=' L'+i+' '+b.toFixed(1);if(trees && b<y-3){let h=(random()**3*19+3)*trees;forest+=`M${i-3} ${b+2}l3 -${h}l3 ${h}Z`}}
+ return path(d+' L390 '+y+'Z','none',0,col)+(forest?path(forest,'none',0,col):'')}
+ s+=hill([400,427,453,433,452,425,400],501,p[3],0)+hill([432,444,469,465,437,443,423],501,p[4],0)+hill([441,457,469,490,477,456,435],497,p[5],.35)+box(0,497,390,303,'url(#water)');
+ s+=`<g class="${still||k<3?'':'waves'}">`;
+ for(let i=0;i<340;i++){let y=498+Math.pow(random(),2)*125,x=i%3?random()*390:271+(random()-.5)*(y-400)*.6;s+=`<g opacity="${(.08+random()*.36).toFixed(2)}">${box(x,y,random()*20+1,random()*1.1+.2,i%3?p[1]:k===6?'#e2f6ff':'#ffdf9a',1)}</g>`}
+ s+='</g>';s+=hill([453,482,497,509,519,519,519],507,p[6],1)+hill([523,523,523,523,508,491,467],514,p[6],.82);
+ s+=path('M189 551 l37 0 -6 5 -24 0Z','none',0,p[8])+path('M209 548v-43l-17 43z','none',0,'#fff6e0')+path('M212 548v-34l11 34z','none',0,'#e9bb86')+path('M196 561h25m-21 4h13m-5 4h8',p[7],1);
+ return s
+}
+const $=q=>document.querySelector(q),buttons=q=>[...document.querySelectorAll(q+' button')];
+const icon=k=>`<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24">${path(icons[k],'currentColor',1.7)}</svg>`;
+const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const ms=86400000,iso=n=>new Date(n*ms).toISOString().slice(0,10),num=s=>Date.parse(s)/ms,pretty=s=>s.replaceAll('-',' / ');
+const titles=['原景','清晨','白天','黄昏','夜晚'];
+$('#scenes').innerHTML=titles.map(n=>`<button>${n}</button>`).join('');
+$('#list').innerHTML=icon('list');$('#new').innerHTML=icon('add');
+$('nav').innerHTML=['时光','人生','足迹','我的'].map((v,i)=>`<button><span>${icon(['clock','life','trail','me'][i])}</span>${v}</button>`).join('');
+let data,idx,day,scene,show,active,artKey;
+function eventOf(name,date,category,stage,start,notes=[]){return {name,date,category,stage,start,notes:notes.map(([d,brief,body,kind='手记'])=>({d,brief,body,kind,allow:$('#sample').value!=='private',last:-Infinity})),week:false,pin:false}}
+function load(){
+ day=num('2027-01-05');idx=0;show=$('#sample').value!=='private';
+ const notes=[['2026-10-03','她把想去的城市圈在了地图上。','晚饭后，我们把旧地图摊在茶几上。她把想去的城市圈在了地图上。\n\n我转身去拿眼镜，回来时，她又画了一条从家里出发的线。'],['2026-11-12','回来的路上，她一直在哼歌。','去书店买了两支笔，门口有人弹吉他。回来的路上，她一直在哼歌。'],['2026-09-01','高三开学','高三开学','里程碑']];
+ const take=a=>$('#sample').value==='empty'?[]:$('#sample').value==='one'?a.slice(0,1):a;
+ data=[eventOf('孩子高考','2027-06-07','教育','高中时光','2024-09-01',take(notes)),eventOf('全家去看海','2027-07-10','旅行','旅行筹备','2027-01-01',take([['2027-01-02','留一整天，什么也不赶。','留一整天，什么也不赶。\n光着脚，沿着潮水往回走。']])),eventOf('春天的第一场骑行','2027-03-21','运动','出发准备','2026-12-01'),eventOf('搬进新家','2021-05-02','家庭','','',take([['2021-05-02','第一顿饭坐在纸箱上吃。','第一顿饭坐在纸箱上吃。窗帘还没装，阳光落了半个客厅。']])),eventOf('第一次露营','2024-06-02','旅行','','')];render()}
+const current=()=>data[idx],isPast=e=>num(e.date)<day;
+function group(){return data.filter(e=>isPast(e)===isPast(current())).sort((a,b)=>Number(b.pin)-Number(a.pin))}
+function change(i){if(i>=0){idx=i;render()}}
+function move(step){let a=group();change(data.indexOf(a[(a.indexOf(current())+step+a.length)%a.length]))}
+function render(){
+ const e=current(),past=isPast(e),diff=Math.abs(day-num(e.date)),night=scene===4,k=scene?scene+2:past?2:0;
+ const key=[k,past,$('#still').checked].join();if(key!==artKey){artKey=key;$('#art').innerHTML=`<svg viewBox="0 0 390 738" preserveAspectRatio="none">${lake(k,past,$('#still').checked)}</svg>`}
+ $('#clock').style.cssText=`--fg:${night?'#fff8e9':past?'#472e26':scene===3?'#342e35':'#153a39'};--accent:${night?'#ffce95':'#b84e26'}`;
+ $('#past').setAttribute('aria-pressed',past);$('#future').setAttribute('aria-pressed',!past);
+ buttons('#scenes').forEach((b,i)=>b.setAttribute('aria-pressed',scene===i));buttons('#modes').forEach((b,i)=>b.setAttribute('aria-pressed',Number(show)===i));
+ $('#title').textContent=past?e.name+'至今':diff?'距离'+e.name+'还有':e.name;
+ const weeks=e.week&&diff>=7;$('#count').className=weeks||diff>9999?'week':'';
+ $('#count').innerHTML=!diff?'今天':weeks?`${Math.floor(diff/7)}<small>周</small> ${diff%7}<small>天</small>`:`${diff}<small>天</small>`;
+ $('#date').textContent=pretty(e.date)+'　·　'+e.category+'  ›';
+ $('#progress').hidden=!e.start||past||!diff;
+ if(!$('#progress').hidden){let pct=Math.max(0,(day-num(e.start))/(num(e.date)-num(e.start))*100).toFixed(1)+'%';$('#pct').textContent=pct;$('#track div').style.width=pct;$('#stage').textContent=e.stage}
+ $('#pin').textContent=e.pin?'取消置顶':'置顶';$('#pages').innerHTML=group().map(x=>`<i class="${x===e?'active':''}"></i>`).join('');
+ const pool=e.notes.filter(n=>n.allow&&num(n.d)<day);
+ active=show&&(pool.find(n=>n.last===day)||pool.filter(n=>pool.length>1||day-n.last>=7).sort((a,b)=>a.last-b.last)[0]);
+ const m=$('#memory');m.hidden=!active;m.replaceChildren();
+ if(active){active.last=day;m.innerHTML=`${active.kind==='手记'?'「'+active.brief+'」':active.brief}<small>${active.d.replaceAll('-','.')}　${active.kind}　›</small>`}
+ $('#day').textContent='演示日　'+iso(day).replaceAll('-','.');
+ $('#msg').textContent=!show?'已关闭首页回忆。原文仍保留在事件详情里。':active?'点数字下方的文字读原文。当天再次打开，仍是这一条。':!e.notes.length?'这个事件没有记录，首页只显示时间。':!pool.length?'没有授权的记录。可在事件详情里逐条选入。':`只有一条记录，${iso(pool[0].last+7)} 可再次出现。`;
+}
+const dlg=$('dialog');function openSheet(title,body){$('#heading').textContent=title;$('#sheet').innerHTML=body;if(!dlg.open)dlg.showModal();dlg.scrollTop=0;$('#close').focus()}
+$('#close').onclick=()=>dlg.close();
+function settings(){openSheet('首页回忆',`<label class="check">允许首页展示已选记录<input id="enabled" type="checkbox" ${show?'checked':''}></label><p class="sub">只展示逐条选入的内容。关闭后保留选择，随时可以重新开启。演示资料为虚构，正式使用时默认关闭。</p><button class="item" id="choose">管理当前事件的记录　›</button><button class="primary" id="done">完成</button>`);$('#enabled').onchange=ev=>{show=ev.target.checked;render()};$('#choose').onclick=detail;$('#done').onclick=()=>dlg.close()}
+function detail(){const e=current();openSheet(e.name,`<p class="sub">${pretty(e.date)}　·　${esc(e.category)}</p><button id="edit" class="minor">修改事件</button><p>手记与里程碑</p>`+(e.notes.map((n,i)=>`<button class="item" data-note="${i}"><span><small>${n.d} · ${n.kind}</small><br>${n.brief}</span><small>${n.allow?'已选入':'未选入'} ›</small></button>`).join('')||'<p class="sub">还没有手记或里程碑。</p>')+'<button class="primary" id="return">回到时光</button>');$('#return').onclick=()=>dlg.close();$('#edit').onclick=()=>edit(false);document.querySelectorAll('[data-note]').forEach(b=>b.onclick=()=>read(e.notes[b.dataset.note]))}
+function read(n){openSheet(n.kind,`<p class="sub">${esc(current().name)}　·　${n.d}</p><p class="entry">${n.body}</p><label class="check rule">允许这条在首页出现<input id="permit" type="checkbox" ${n.allow?'checked':''}></label><p id="privacy" class="sub"></p><button class="primary" id="home">回到时光</button><button class="minor" id="back">事件详情</button>`);const status=()=>$('#privacy').textContent=!n.allow?'首页已隐藏这条记录，原文保留。':show?'已选入当前事件的首页回忆。':'已选入。请在「我的」中开启首页回忆。';status();$('#permit').onchange=ev=>{n.allow=ev.target.checked;status();render()};$('#home').onclick=()=>dlg.close();$('#back').onclick=detail}
+function picker(trail=false){openSheet(trail?'足迹 · 样本记录':'全部事件',data.map((e,i)=>trail&&!e.notes.length?'':`<button class="item" data-event="${i}">${esc(e.name)}<small>${trail?e.notes.length+' 条':e.date} ›</small></button>`).join('')||'<p>暂无记录。</p>');document.querySelectorAll('[data-event]').forEach(b=>b.onclick=()=>{change(+b.dataset.event);if(trail)detail();else dlg.close()})}
+function edit(add){const e=current();openSheet(add?'新建演示事件':'修改演示事件',`<form><label>名称<input type="text" maxlength="9" required pattern=".*\\S.*" value="${add?'':esc(e.name)}"></label><label>日期<input type="date" min="1900-01-01" max="2199-12-31" required value="${add?iso(day+30):e.date}"></label><button class="primary">保存演示</button></form>`);$('form').onsubmit=ev=>{ev.preventDefault();const [title,date]=$('form').elements;if(add){idx=data.length;data.push(eventOf(title.value.trim(),date.value,'其他','',''))}else{e.name=title.value.trim();e.date=date.value;if(e.start>=e.date)e.start=''}dlg.close();render()}}
+buttons('#scenes').forEach((b,i)=>b.onclick=()=>{scene=i;render()});buttons('#modes').forEach((b,i)=>b.onclick=()=>{show=!!i;render()});
+$('#still').onchange=render;$('#sample').onchange=load;$('#tomorrow').onclick=()=>{day++;render()};$('#manage').onclick=settings;
+$('#reset').onclick=()=>{scene=3;$('#sample').value='multi';$('#still').checked=false;load()};
+$('#past').onclick=()=>change(data.findIndex(isPast));$('#future').onclick=()=>change(data.findIndex(e=>!isPast(e)));$('#pages').onclick=()=>move(1);$('#list').onclick=()=>picker();$('#new').onclick=()=>edit(true);$('#title').onclick=$('#detail').onclick=detail;$('#memory').onclick=()=>read(active);$('#date').onclick=()=>edit(false);$('#pin').onclick=()=>{current().pin=!current().pin;render()};$('#count').onclick=()=>{current().week=!current().week;render()};
+buttons('nav').forEach((b,i)=>b.onclick=[()=>window.scrollTo(0,0),()=>openSheet('人生周历 · 演示','<p>本次预览聚焦时光首页。人生周历沿用现有版本。</p>'),()=>picker(true),settings][i]);
+let start;$('#clock').onpointerdown=e=>{start=[e.clientX,e.clientY]};$('#clock').onpointerup=e=>{if(!start)return;let x=e.clientX-start[0],y=e.clientY-start[1];start=null;if(Math.abs(x)>55&&Math.abs(x)>Math.abs(y)*1.6){move(x<0?1:-1);const prevent=evt=>evt.stopImmediatePropagation();document.addEventListener('click',prevent,{capture:true,once:true});setTimeout(()=>document.removeEventListener('click',prevent,true),300)}};
+document.addEventListener('keydown',e=>{if(!dlg.open&&e.target.tagName!=='SELECT'&&['ArrowRight','ArrowLeft'].includes(e.key))move(e.key==='ArrowRight'?1:-1)});
+scene=3;load();
+</script></html>

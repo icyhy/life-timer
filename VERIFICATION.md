@@ -1,4 +1,16 @@
-# 人生计时器 0.3.0 · M3 离线验证记录
+# 人生计时器 0.4.0 · 时光首页试用验收
+
+2026-12-14。基于 `86fdfc9`，分支 `local/lifetimer-0.4`，试用包 `org.lifetimer.app.trial`，版本 0.4.0（6）。
+
+- 交付 APK 的 SHA-256 为 `9480c0a2b72e1e7f1489898631c079e889607de67f559ee412eae35542e1a87c`。`apksigner` 核对与 0.3.0 P20 试用包同签名，`aapt` 核对包名与版本，`zipalign` 与 APK ZIP 完整性校验通过。两个测试设备均回读最终安装文件并核对 SHA-256。
+- JDK 17 离线执行 `./gradlew --offline :app:testDebugUnitTest` 通过 58 项，加 `-PsimulateAndroid` 后共 75 项，均无失败、错误和跳过。`./gradlew --offline -PsideBySide :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug` 成功。Lint 保留 ExifInterface 和 DataExtractionRules 两条既有警告。
+- 使用 Python 3.12 执行 `tests/m2_contract.py`、`tests/m3_contract.py` 和 `tests/m4_contract.py`，分别通过 8、4、4 项。第三个文件验证时光首页接入，不涉及网关。系统 Python 3.9 不支持同步属性正则中的占有量词，M3 另在 3.11 验证通过。
+- Android 11 模拟器在 0.3.0 建立 Lake04 和 LakeMemory04，覆盖升级到 0.4.0 后旧手记仍在，首页默认隐藏。单独开启全局开关仍不展示。详情选入后可见、阅读、返回，重启后仍可见，隐藏并再次重启后不出现。调整日月位置后重新安装最终包，复核撤回状态、再次授权和隐藏。星夜截图复查，月亮与数字和日期分离。
+- P20 从原 0.3.0 试用版覆盖升级，复测 1.5 倍字号首页和横屏键盘，输入框完整，恢复原系统设置。日月位置调整后再装最终包，冷启动成功，旧事件 P20Return 仍存在。
+- 两台设备各通过 3 项 Android 仪器测试。使用合成照片和独立目录或内存库，验证旧库升级、多图 ZIP 回收恢复、双图目录同步往返、原图逐字节一致、模拟写入异常后续作和回读失败保护。目录层采用测试文件树，尚未用系统文件选择器实际完成带图往返。未实施断电、正式知识库接入、跨设备 LiveSync 测试或 Mate40 长期体验。未量化 GPU、帧率、耗电和完整无障碍体验。
+- 浏览器原型在 Chromium 五种窗口尺寸验证，包括 320 和 390 像素宽度。原型示例与 Android 业务资料隔离。
+
+## 0.3.0 及更早版本历史记录
 
 ## 2026-12-14 华为 P20 真机补测
 

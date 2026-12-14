@@ -6,6 +6,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -18,7 +20,9 @@ import androidx.compose.ui.*
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
@@ -187,12 +191,43 @@ fun DrawScope.navIcon(i:Int,c:Color) {
 }
 
 @Composable
-fun Lake(past:Boolean) {
+internal fun Lake(past:Boolean,scene:Scene,still:Boolean) {
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val moving=!still && scene!=Scene.STATIC && lifecycle==Lifecycle.State.RESUMED
+    val ripple=remember(scene,past) { Animatable(0f) }
+    var played by remember(scene,past) { mutableStateOf(false) }
+    var animating by remember(scene,past) { mutableStateOf(false) }
+    LaunchedEffect(ripple,moving) {
+        if(moving && !played && coroutineContext[MotionDurationScale]?.scaleFactor!=0f) {
+            played=true; animating=true
+            try { ripple.animateTo(1f,tween(850)) } finally { animating=false }
+        }
+    }
     Canvas(Modifier.fillMaxSize()) {
         val w=size.width; val h=size.height
-        val sky=if(past) Color(0xFFF2DACE) else Color(0xFFDCECE9)
-        drawRect(Brush.verticalGradient(listOf(sky,Color(0xFFFFF3DE)),endY=h*.65f))
-        drawCircle(if(past) Color(0xFFEE9362) else Color(0xFFFFB277),min(w*.084f,h*.05f),Offset(w*.72f,h*.56f))
+        val sky=when(scene) {
+            Scene.DAWN -> if(past) Color(0xFFF3CEB9) else Color(0xFFD4DAEA)
+            Scene.DAY -> if(past) Color(0xFFF4E6C9) else Color(0xFFC9E8F1)
+            Scene.DUSK -> if(past) Color(0xFFEFB29E) else Color(0xFFD8BED5)
+            Scene.NIGHT -> if(past) Color(0xFF332934) else Color(0xFF16283F)
+            else -> if(past) Color(0xFFF2DACE) else Color(0xFFDCECE9)
+        }
+        val horizon=when(scene) {
+            Scene.NIGHT -> if(past) Color(0xFF654A51) else Color(0xFF456277)
+            Scene.DUSK -> Color(0xFFFFCD94)
+            Scene.DAWN -> Color(0xFFFFE4CF)
+            else -> Color(0xFFFFF3DE)
+        }
+        drawRect(Brush.verticalGradient(listOf(sky,horizon),endY=h*.65f))
+        if(scene==Scene.NIGHT) repeat(48) { star ->
+            drawCircle(Paper.copy(alpha=.4f+(star%4)*.12f),(.7f+(star%3)*.35f).dp.toPx(),Offset(w*((star*73+11)%101)/101f,h*((star*29+3)%59)/110f))
+        }
+        val sun=if(scene==Scene.NIGHT) Color(0xFFFFEAC8) else if(past) Color(0xFFEE9362) else Color(0xFFFFB277)
+        // Keep bright discs out of the central countdown, including at large font scales.
+        val sunHeight=when(scene) { Scene.DAY -> .46f; Scene.NIGHT -> .46f; Scene.DAWN -> .57f; else -> .56f }
+        if(scene==Scene.NIGHT || scene==Scene.DAY)
+            drawCircle(sun,min(w*.052f,h*.035f),Offset(w*.885f,h*sunHeight))
+        else drawCircle(sun,min(w*.084f,h*.05f),Offset(w*.72f,h*sunHeight))
         val mountains=if(past) listOf(0xFFE1BE9C,0xFFC19A81,0xFF956D5E,0xFF664C42) else
             listOf(0xFFC5D4C6,0xFF9AB9B0,0xFF5D8981,0xFF2E5D57)
         mountains.forEachIndexed { j,rgb ->
@@ -205,10 +240,11 @@ fun Lake(past:Boolean) {
                 }
                 lineTo(w,h*.71f); close()
             }
-            drawPath(shape,Color(rgb))
+            drawPath(shape,if(scene==Scene.NIGHT) lerp(Color(rgb),sky,.64f) else Color(rgb))
         }
         val deep=if(past) Color(0xFF48332C) else Color(0xFF153D3A)
-        drawRect(Brush.verticalGradient(listOf(if(past) Color(0xFFE4B38C) else Color(0xFF99BCB4),deep),
+        val shore=if(scene==Scene.NIGHT) horizon else if(past) Color(0xFFE4B38C) else Color(0xFF99BCB4)
+        drawRect(Brush.verticalGradient(listOf(shore,deep),
             startY=h*.69f,endY=h*.88f),Offset(0f,.69f*h),Size(w,h*.31f))
         repeat(85) { i ->
             val x=w*((i*83)%101)/101f; val y=h*(.694f+((i*31)%87)/760f)
@@ -218,6 +254,12 @@ fun Lake(past:Boolean) {
         drawPath(Path().apply { moveTo(mast,h*.705f);lineTo(mast,h*.768f);lineTo(mast-w*.055f,h*.768f);close() },Paper)
         drawPath(Path().apply { moveTo(mast+w*.008f,h*.72f);lineTo(mast+w*.008f,h*.768f);lineTo(mast+w*.044f,h*.768f);close() },Color(0xFFF5BD85))
         drawLine(deep,Offset(mast-w*.06f,h*.776f),Offset(mast+w*.05f,h*.776f),4.dp.toPx(),StrokeCap.Round)
+        val wave=ripple.value
+        if(moving && animating && wave>0f && wave<1f) {
+            val width=w*(.04f+.14f*wave); val height=h*(.004f+.01f*wave)
+            drawOval(Paper.copy(alpha=.52f*(1f-wave)),Offset(mast-width/2,h*.79f-height/2),Size(width,height),
+                style=androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+        }
     }
 }
 
@@ -230,23 +272,34 @@ fun ClockPage(all:List<Dated>,data:Snapshot,past:Boolean,focus:String,now:Instan
             .thenBy { it.phase==Phase.PENDING }
             .thenBy { it.target.first.toEpochDay() * (if(past) -1L else 1L) }
             .thenBy { it.target.instant }.thenBy { it.moment.id })
+    val home by vm.home.state.collectAsStateWithLifecycle()
+    val local=LocalWallTime.current
+    val scene=remember(home.scene,local.hour) { home.scene.at(local) }
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val foreground=lifecycle==Lifecycle.State.RESUMED && vm.edits.current==null
+    val night=scene==Scene.NIGHT
+    val foregroundInk=if(night) Paper else if(past && scene!=Scene.STATIC) Color(0xFF482E28) else Ink
+    val secondaryInk=if(night) Color(0xFFE1E6E9) else if(scene==Scene.STATIC) Quiet else foregroundInk
+    var readingHash by rememberSaveable { mutableStateOf("") }
+    val largeText=LocalDensity.current.fontScale>1.2f
+    val scrim=(if(night) Color(0xFF192636) else Paper).copy(alpha=.92f)
     Box(Modifier.fillMaxSize()) {
-        Lake(past)
+        Lake(past,scene,home.still || !foreground)
         Column {
             ActionRow(Modifier.padding(horizontal=8.dp)) {
-                TextButton(onClick=list) { Text("全部") }
+                TextButton(onClick=list) { Text("全部",color=foregroundInk) }
                 for (p in listOf(true,false)) {
                     TextButton(onClick={switch(p)}) {
-                        Text(if(p) "过去" else "未来",fontSize=18.sp,color=if(p==past) Ink else Quiet,
+                        Text(if(p) "过去" else "未来",fontSize=18.sp,color=if(p==past) foregroundInk else secondaryInk,
                             fontWeight=if(p==past) FontWeight.Bold else FontWeight.Normal,
                             textDecoration=if(p==past) TextDecoration.Underline else null)
                     }
                 }
-                TextButton(onClick={edit(Moment())}) { Text("新建") }
+                TextButton(onClick={edit(Moment())}) { Text("新建",color=foregroundInk) }
             }
             if (items.isEmpty()) {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top=24.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                    Text(if(past) "记下一个走过的日子" else "你在期待哪一天？",fontFamily=FontFamily.Serif,fontSize=23.sp)
+                    Text(if(past) "记下一个走过的日子" else "你在期待哪一天？",fontFamily=FontFamily.Serif,fontSize=23.sp,color=foregroundInk)
                     Spacer(Modifier.height(20.dp))
                     Button(onClick={ edit(Moment(value=LocalDate.now().minusDays(if(past) 1 else -1).toString())) }) {
                         Text("添加事件")
@@ -281,10 +334,11 @@ fun ClockPage(all:List<Dated>,data:Snapshot,past:Boolean,focus:String,now:Instan
                         val compact=maxHeight<475.dp
                         val size=min(maxWidth.value,maxHeight.value*.61f)
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.SpaceBetween) {
-                            Column(Modifier.fillMaxWidth().padding(top=if(compact) 0.dp else (this@BoxWithConstraints.maxHeight*.065f)),
+                            Column(Modifier.fillMaxWidth().padding(top=if(compact) 0.dp else (this@BoxWithConstraints.maxHeight*.065f))
+                                .then(if(compact || largeText) Modifier.background(scrim,MaterialTheme.shapes.medium) else Modifier),
                                 horizontalAlignment=Alignment.CenterHorizontally) {
                                 Text(title,Modifier.clickable { detail(m) }.padding(6.dp),fontSize=if(compact) 17.sp else 23.sp,
-                                    textAlign=TextAlign.Center,maxLines=2,overflow=TextOverflow.Ellipsis,fontFamily=FontFamily.Serif)
+                                    textAlign=TextAlign.Center,maxLines=2,overflow=TextOverflow.Ellipsis,fontFamily=FontFamily.Serif,color=foregroundInk)
                                 Row(Modifier.clickable {
                                     if(d.phase==Phase.PENDING || goal.first!=goal.last) edit(m)
                                     else vm.write { switchUnit(m,units[(units.indexOf(m.unit)+1)%units.size]) }
@@ -293,13 +347,16 @@ fun ClockPage(all:List<Dated>,data:Snapshot,past:Boolean,focus:String,now:Instan
                                     Text(if(big) count.dropLast(2) else count,
                                         fontSize=if(big) min(130f,size*1.35f/count.dropLast(2).length.coerceAtLeast(4)).sp
                                             else min(size*.145f,size*1.38f/count.length).coerceAtLeast(15f).sp,
-                                        maxLines=2,fontFamily=FontFamily.Serif,textAlign=TextAlign.Center)
-                                    if(big) Text(" 天",Modifier.padding(bottom=(size*.06f).dp),fontSize=20.sp)
+                                        maxLines=2,fontFamily=FontFamily.Serif,textAlign=TextAlign.Center,color=foregroundInk)
+                                    if(big) Text(" 天",Modifier.padding(bottom=(size*.06f).dp),fontSize=20.sp,color=foregroundInk)
                                 }
                                 TextButton(onClick={edit(m)}) {
                                     Text(if(d.phase==Phase.PENDING) "确认、延期或取消  ›" else
                                         listOfNotNull(goal.label.takeIf { goal.first==goal.last },data.tagsById[m.category]?.name,
-                                            if(goal.estimate) "预估" else null).joinToString("   ·   ")+"  ›",color=Quiet)
+                                            if(goal.estimate) "预估" else null).joinToString("   ·   ")+"  ›",color=secondaryInk)
+                                }
+                                if(foreground && home.enabled && i==pager.settledPage && !pager.isScrollInProgress) {
+                                    ClockMemory(data,m.id,now.atZone(goal.zone).toLocalDate(),home,vm,night,readingHash) { readingHash=it }
                                 }
                             }
                             Column(Modifier.fillMaxWidth().background(Ink.copy(alpha=.85f))) {

@@ -1,6 +1,18 @@
 # Life Timer 开发交接
 
-## 当前交接 · v0.3.0（versionCode 5，M3 源码）
+## 当前交接 · 2026-12-14 · v0.4.0（6）本地试用版
+
+已通过本地构建和设备验证，范围见[验收记录](VERIFICATION.md)。时光页和湖景在 `MainActivity.kt`，场景分时在 `LakeScene.kt`，授权与轮换在 `HomeMemory.kt`、`MemorySources.kt`，设置与阅读在 `HomeControls.kt`。`Store.kt` 的写入代理负责使授权失效，Room 仍为 v2。`tests/m4_contract.py` 属于本次首页测试。跨设备与网关仍待验收或开发。
+
+## 上一版交接 · 2026-12-14 · v0.3.0（5）本地试用版
+
+从 `local/lifetimer-0.3` 的 `86fdfc9` 接续。该提交修复了 P20 横屏输入时的表单遮挡。旧交付文件 `LifeTimer-0.3.0-source.zip` 中的 `Forms.kt`、`MainActivity.kt` 和 `VERIFICATION.md` 仍对应 `01539f4`。如需重建 P20 修正版，使用仓库中的修复后代码。下一次交付一起核对 APK、源码和验收记录。
+
+- **已验证**　[验收记录](VERIFICATION.md) 顶部的补测结果优先于下方历史交接。主机含 Robolectric 共 67 项通过。P20 已验证横屏输入、旋转、1.5 倍字号、覆盖安装保留数据和授权，以及隔离目录 Markdown 手动双向往返。Mate40 用户反馈功能正常、主题满意，长期新鲜感不足。
+- **仍待验收**　M1 已可离线使用。M2 多图和回看已实现，寿命选项未启用。当前版 P20 多图备份恢复、目录照片往返与异常中断恢复待补测。M3 手机与 Mac 的 LiveSync 传播、冲突和恢复尚未验收。M4 网关尚未实现，M5 发布验收未完成。未接入正式 Vault。
+- **后续开发**　[方案](LifeTimer-Plan.md) 第 6.1 节的方向已确认。[原型](LifeTimer-0.4-Prototype.html) 已制作，布局暂用日期下方一句原文和来源，尚无单独评审结论。原生试用副本从本版分出，分支 `local/lifetimer-0.4`，工作区 `../LifeTimer-0.4.0-local/source`（相对原 0.3 仓库）。保留原里程碑，未授权发布或操作正式数据。
+
+## 历史交接 · v0.3.0（versionCode 5，M3 源码阶段）
 
 2026-12-14。从本工作区 0.2.5 继续，仅实现本地专属目录路径。Room 仍为 v2，未改表、签名、SDK 路径或权限清单。没有 Git 写操作、设备命令、网络、真实 Vault 或 M4。
 
