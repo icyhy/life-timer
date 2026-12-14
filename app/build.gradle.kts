@@ -13,8 +13,8 @@ android {
         applicationId = "org.lifetimer.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.2.1"
         val sideBySide = providers.gradleProperty("sideBySide").isPresent
         if (sideBySide) applicationIdSuffix = ".trial"
         manifestPlaceholders["appLabel"] = if (sideBySide) "@string/trial_name" else "@string/app_name"

@@ -21,6 +21,17 @@ import kotlinx.coroutines.runBlocking
 class EditingRecreationTest {
     private fun edits(activity:MainActivity)=ViewModelProvider(activity)[LifeViewModel::class.java].edits
 
+    @Test fun pickerOnlyAcceptsExternalContentProviders() {
+        val context=RuntimeEnvironment.getApplication()
+        val own=context.packageName
+        for(text in listOf("file:///synthetic/photo", "android.resource://$own/raw/photo", "content:///a",
+            "content://$own.posters/a", "content://0@$own.posters/a", "content://$own.androidx-startup/a")) {
+            assertThrows(text,IllegalArgumentException::class.java) { context.pickedDocument(Uri.parse(text)) }
+        }
+        val external=Uri.parse("content://external.documents/document/123")
+        assertEquals(external,context.pickedDocument(external))
+    }
+
     @Test fun rotationRetainsAnUnfinishedCorrection() {
         val controller=Robolectric.buildActivity(MainActivity::class.java).setup()
         val first=controller.get()

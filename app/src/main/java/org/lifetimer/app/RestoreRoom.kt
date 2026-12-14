@@ -36,8 +36,8 @@ internal object RestoreRoom {
                             val photo=backup.photos.getValue(entry.picture)
                             RestoreImages.check(photo.file); files.install(entry.picture,photo)
                         }
-                        dao.write(entry)
                     }
+                    for(entry in data.entries.asReversed()) if(entry.id in add) dao.write(entry)
                     for(stat in data.stats) if(stat.id in add) dao.write(stat)
                 }
             } catch(ex:Throwable) {

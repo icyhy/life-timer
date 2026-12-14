@@ -27,6 +27,7 @@ fun Snapshot.profileChanges(profile:Profile):List<AutoChange> {
     val previous=peopleById[profile.id]
     val next=copy(people=people.filterNot { it.id==profile.id }+profile)
     val seeds=profile.seeds().associateBy { it.key }
+    val owned=events.filter { it.owner==profile.id }.associateBy { it.template }
     fun Snapshot.label(event:Moment?)=when(event?.state) {
         null -> "未创建"
         "inactive" -> "不适用"
@@ -35,7 +36,8 @@ fun Snapshot.profileChanges(profile:Profile):List<AutoChange> {
     return buildList {
         for(seed in seeds.values) {
             val id=UUID.nameUUIDFromBytes("life:${profile.id}:${seed.key}".toByteArray()).toString()
-            val old=byId[id]
+            val old=owned[seed.key]
+            require(old!=null || id !in byId) { "自动节点 ID 已被其他事件占用" }
             if(old!=null && (old.corrected || old.state !in listOf("active","inactive"))) continue
             val base=old ?: Moment(id=id,owner=profile.id,template=seed.key,
                 category=seed.category.takeIf { it in tagsById }.orEmpty())

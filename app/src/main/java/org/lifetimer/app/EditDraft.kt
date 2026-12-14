@@ -17,6 +17,16 @@ data class EditDraft<T:Serializable>(val original:T,val value:T=original,val pho
 }
 
 class EditSession(private val directory:File,private val releasePhoto:(String)->Unit) {
+    companion object {
+        internal fun cleanUncheckpointedPhotos(directory:File) {
+            for(photos in directory.listFiles().orEmpty()) {
+                if(!photos.name.endsWith(".photos") || !photos.isDirectory) continue
+                val token=photos.name.removeSuffix(".photos")
+                if(runCatching { UUID.fromString(token).toString() }.getOrNull()==token && !File(directory,token).exists())
+                    photos.deleteRecursively()
+            }
+        }
+    }
     var current by mutableStateOf<EditDraft<*>?>(null); private set
     var saving by mutableStateOf(false); private set
     var discarding by mutableStateOf(false); private set
@@ -57,12 +67,21 @@ class EditSession(private val directory:File,private val releasePhoto:(String)->
     fun failed(message:String) { saving=false; error=message }
     fun finish() {
         releaseUnless("")
+        photoDir().deleteRecursively()
         file().delete(); token=uid()
         current=null; saving=false; discarding=false; error=""
     }
     private fun releaseUnless(keep:String) {
-        current?.photo?.takeIf { it.isNotEmpty() && it!=keep }?.let(releasePhoto)
+        current?.photo?.takeIf { it.isNotEmpty() && it!=keep }?.let {
+            if(it.startsWith("content://")) releasePhoto(it) else photoFile(it).delete()
+        }
     }
+    private fun photoDir()=File(directory,"$token.photos")
+    fun photoFile(name:String):File {
+        require(runCatching { UUID.fromString(name).toString() }.getOrNull()==name) { "草稿照片无效，请重新选择" }
+        return File(photoDir(),name)
+    }
+    fun newPhoto():File { photoDir().mkdirs(); return photoFile(uid()) }
     private fun file()=File(directory,token)
     fun checkpoint():String? {
         val snapshot=current ?: return null

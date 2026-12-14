@@ -8,6 +8,24 @@ import org.junit.rules.TemporaryFolder
 class EditSessionTest {
     @get:Rule val files=TemporaryFolder()
 
+    @Test fun privatePhotoSurvivesCheckpointAndIsDeletedOnReplacementOrDiscard() {
+        val first=EditSession(files.root) { fail("new photos need no gallery permission") }
+        val entry=Entry(momentId="demo",date="2000-01-01",body="草稿")
+        first.open(entry)
+        val image=first.newPhoto().apply { writeBytes(byteArrayOf(1,2,3)) }
+        first.change(EditDraft(entry,photo=image.name))
+        val token=first.checkpoint()
+        val abandoned=EditSession(files.root) {}.newPhoto().apply { writeBytes(byteArrayOf(4)) }
+        EditSession.cleanUncheckpointedPhotos(files.root)
+        assertFalse(abandoned.exists()); assertTrue(image.exists())
+        val reopened=EditSession(files.root) { fail("no gallery permission to release") }
+        reopened.recover(token)
+        assertArrayEquals(byteArrayOf(1,2,3),reopened.photoFile(reopened.current!!.photo).readBytes())
+        val replacement=reopened.newPhoto(); reopened.change(EditDraft(entry,photo=replacement.name))
+        assertFalse(image.exists()); reopened.finish(); assertFalse(replacement.exists())
+        assertTrue(files.root.list().orEmpty().isEmpty())
+    }
+
     @Test fun consecutiveFieldCallbacksKeepTheLatestDraftBeforeRecomposition() {
         val session=EditSession(files.root) {}
         val profile=Profile(name="测试")

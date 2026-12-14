@@ -1,7 +1,6 @@
 package org.lifetimer.app
 
 import android.content.Context
-import android.content.Intent
 import android.graphics.BitmapFactory
 import android.graphics.Bitmap
 import android.graphics.Matrix
@@ -41,11 +40,9 @@ fun Settings(data:Snapshot,vm:LifeViewModel,edit:(Profile)->Unit) {
         Save("＋ 添加人物") { edit(Profile(relation=if(data.people.isEmpty()) "我" else "孩子")) }
         HorizontalDivider()
         Text("事件分类",fontSize=19.sp)
-        data.tags.chunked(3).forEach { tags ->
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-                tags.forEach { item ->
-                    OutlinedButton(modifier=Modifier.weight(1f),onClick={tag=item}) { Text(item.name) }
-                }
+        ActionRow {
+            data.tags.forEach { item ->
+                OutlinedButton(onClick={tag=item}) { Text(item.name) }
             }
         }
         TextButton(onClick={tag=Category(uid(),"",(data.tags.maxOfOrNull { it.rank }?:0)+1)}) { Text("＋ 添加分类") }
@@ -58,7 +55,7 @@ fun Settings(data:Snapshot,vm:LifeViewModel,edit:(Profile)->Unit) {
         }
         ArchiveButton(data,vm)
         val label = if (BuildConfig.APPLICATION_ID.endsWith(".trial")) R.string.trial_name else R.string.app_name
-        Text("${androidx.compose.ui.res.stringResource(label)}  ·  ${BuildConfig.VERSION_NAME}\n当前为离线版，卸载前请先导出并核对备份。",color=Quiet)
+        Text("${androidx.compose.ui.res.stringResource(label)}  ·  ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）\n当前为离线版，卸载前请先导出并核对备份。",color=Quiet)
     }
     tag?.let { item ->
         var name by remember(item) { mutableStateOf(item.name) }
@@ -91,7 +88,7 @@ fun Weeks(data:Snapshot,vm:LifeViewModel,add:()->Unit) {
         } else {
             Pick("查看",people.map { it.id to it.name },person.id) { selected=it }
             val from=LocalDate.parse(person.birth)
-            val to=LocalDate.now(ZoneId.of(person.zone))
+            val to=LocalWallTime.current.withZoneSameInstant(ZoneId.of(person.zone)).toLocalDate()
             val days=ChronoUnit.DAYS.between(from,to).coerceAtLeast(0)
             val weeks=(days/7).toInt()
             Text("${weeks} 周 ${days%7} 天",fontSize=38.sp,fontFamily=FontFamily.Serif)
@@ -146,9 +143,24 @@ fun Timeline(events:List<Dated>,data:Snapshot,select:(Moment)->Unit) {
     }
 }
 
+internal fun Context.pickedDocument(uri:Uri):Uri {
+    val authority=uri.authority.orEmpty().substringAfterLast('@')
+    require(uri.scheme=="content" && authority.isNotBlank()) { "请选择外部内容提供方的文件" }
+    val providers=packageManager.getPackageInfo(packageName,android.content.pm.PackageManager.GET_PROVIDERS).providers
+    require(providers.orEmpty().none { provider -> provider.authority.split(';').any { it.equals(authority,true) } }) {
+        "不能选择本应用提供的文件"
+    }
+    return uri
+}
+
 internal suspend fun importPhoto(context:Context,uri:Uri):String = withContext(Dispatchers.IO) {
     val dir=File(context.filesDir,"photos").apply { mkdirs() }
     val dest=File(dir,uid())
+    copyPhoto(context,uri,dest)
+    dest.name
+}
+
+internal fun copyPhoto(context:Context,uri:Uri,dest:File) {
     try {
         requireNotNull(context.contentResolver.openInputStream(uri)) { "照片已移动或不可读取，请重新选择" }.use { input ->
             dest.outputStream().use { output ->
@@ -166,7 +178,6 @@ internal suspend fun importPhoto(context:Context,uri:Uri):String = withContext(D
         val info=BitmapFactory.Options().apply { inJustDecodeBounds=true }
         BitmapFactory.decodeFile(dest.path,info)
         require(info.outWidth>0 && info.outHeight>0) { "无法读取该照片，请重新选择" }
-        dest.name
     } catch(e:Exception) {
         dest.delete()
         if(e is SecurityException || e is java.io.FileNotFoundException) throw IllegalArgumentException("无法读取所选照片，请重新选择",e)
@@ -219,13 +230,8 @@ fun Detail(d:Dated,data:Snapshot,vm:LifeViewModel,close:()->Unit,edit:(Moment)->
     val context=LocalContext.current
     var deleting by remember(m.id) { mutableStateOf(false) }
     val draft=vm.edits.draft<Entry>()?.takeIf { it.original.momentId==m.id }
-    val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val active=vm.edits.draft<Entry>()
-        if(uri!=null && active!=null && !vm.edits.saving) {
-            val grant=runCatching { context.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            vm.edits.change(active.copy(photo=uri.toString()))
-            if(grant.isFailure) vm.edits.failed("照片提供方未授予长期读取权限；若保存失败，请重新选择")
-        }
+    val picker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if(uri!=null && draft!=null) vm.selectPhoto(draft,uri)
     }
     Form("事件详情",close) {
         Text(m.title,fontSize=28.sp,fontFamily=FontFamily.Serif)
@@ -234,7 +240,7 @@ fun Detail(d:Dated,data:Snapshot,vm:LifeViewModel,close:()->Unit,edit:(Moment)->
         Text(listOfNotNull(data.tagsById[m.category]?.name,names.takeIf { it.isNotBlank() }).joinToString("　·　"))
         if(m.note.isNotBlank()) Text(m.note)
         if(d.phase==CalendarEngine.Phase.PENDING) Text("预估日期已过。请改为实际日期并选择确定，或延期、取消。",color=Ember)
-        Row {
+        ActionRow {
             Button(onClick={edit(m)}) { Text("校正事件") }
             TextButton(onClick={vm.write { pin(m) }}) { Text(if(m.pinned) "取消置顶" else "置顶") }
             TextButton(onClick={deleting=true}) { Text("移至回收站",color=Ember) }
@@ -248,7 +254,7 @@ fun Detail(d:Dated,data:Snapshot,vm:LifeViewModel,close:()->Unit,edit:(Moment)->
         data.events.filter { it.parent==m.id && it.state=="active" }.forEach { child ->
             val goal=runCatching { data.target(child) }.getOrNull()
             ListItem(headlineContent={Text(child.title)},supportingContent={Text(goal?.label?:"请校正日期")},
-                trailingContent={Text(goal?.count(Instant.now(),child.unit).orEmpty())},
+                trailingContent={Text(goal?.count(LocalWallTime.current.toInstant(),child.unit).orEmpty())},
                 modifier=Modifier.clickable { select(child) })
         }
         TextButton(onClick={edit(Moment(parent=m.id,owner=m.owner,others=m.others,category=m.category,
@@ -277,7 +283,7 @@ fun Detail(d:Dated,data:Snapshot,vm:LifeViewModel,close:()->Unit,edit:(Moment)->
                 DateField("记录日期",item.date) { item=item.copy(date=it) }
                 Field("文字",item.body,4) { item=item.copy(body=it) }
                 TextButton(enabled=!saving,onClick={
-                    try { picker.launch(arrayOf("image/*")) } catch(e:android.content.ActivityNotFoundException) { vm.edits.failed("未找到可选择照片的应用") }
+                    try { picker.launch("image/*") } catch(e:android.content.ActivityNotFoundException) { vm.edits.failed("未找到可选择照片的应用") }
                 }) {
                     Text(if(draft.photo.isNotEmpty()) "已选照片，重新选择" else if(item.picture.isNotBlank()) "更换照片" else "＋ 添加照片")
                 }
@@ -287,7 +293,10 @@ fun Detail(d:Dated,data:Snapshot,vm:LifeViewModel,close:()->Unit,edit:(Moment)->
             onClick={
                 vm.submit {
                     require(runCatching { LocalDate.parse(item.date) }.isSuccess) { "日期格式应为 yyyy-MM-dd" }
-                    val imported=draft.photo.takeIf(String::isNotEmpty)?.let { importPhoto(context,Uri.parse(it)) }
+                    val imported=draft.photo.takeIf(String::isNotEmpty)?.let {
+                        val uri=if(it.startsWith("content://")) context.pickedDocument(Uri.parse(it)) else Uri.fromFile(vm.edits.photoFile(it))
+                        importPhoto(context,uri)
+                    }
                     try { record(item.copy(picture=imported ?: item.picture)) }
                     catch(e:Exception) { if(imported!=null) File(context.filesDir,"photos/$imported").delete(); throw e }
                 }
@@ -301,11 +310,12 @@ fun Statistics(data:Snapshot,vm:LifeViewModel,person:Profile,days:Long) {
     val draft=vm.edits.draft<Statistic>()?.takeIf { it.original.personId==person.id }
     var removing by rememberSaveable { mutableStateOf(false) }
     val active=data.events.filter { it.state=="active" }
+    val time=LocalWallTime.current
     fun evaluate(s:Statistic) = runCatching {
         val event=active.find { it.id==s.eventId }
         val target=event?.let { data.target(it) }
         val remaining=target?.takeIf { it.first==it.last }?.let {
-            ChronoUnit.DAYS.between(LocalDate.now(it.zone),it.first).coerceAtLeast(0)
+            ChronoUnit.DAYS.between(time.withZoneSameInstant(it.zone).toLocalDate(),it.first).coerceAtLeast(0)
         }
         s.evaluate(days,remaining)+" "+s.unit
     }

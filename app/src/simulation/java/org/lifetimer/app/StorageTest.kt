@@ -61,6 +61,27 @@ class StorageTest {
         controller.pause().stop().destroy()
     }
 
+    @Test fun legacyDepthDoesNotBlockUnrelatedSavesOrIncrementalRepair() = runBlocking {
+        val db=Room.inMemoryDatabaseBuilder(context,LifeDb::class.java).allowMainThreadQueries().build()
+        try {
+            val store=LifeStore(db)
+            val chain=(1..67).map { Moment(id="node$it",title="节点",parent=if(it==1) "" else "node${it-1}") }
+            for(row in chain) db.dao().write(row)
+            val separate=Moment(id="separate",title="独立")
+            store.saveEvent(separate); store.setState(separate,"deleted"); store.setState(separate,"active")
+            store.saveProfile(Profile(id="person",name="示例"))
+            store.saveEvent(chain.last().copy(parent="node65"))
+            suspend fun rejected(row:Moment) {
+                assertTrue(runCatching { store.saveEvent(row) }.exceptionOrNull() is IllegalArgumentException)
+            }
+            rejected(chain.last()); rejected(separate.copy(parent="node64"))
+            rejected(chain.first().copy(parent=separate.id))
+            rejected(chain.last().copy(kind="相对",value="1",anchor="node64",parent="node65"))
+            store.saveEvent(chain[3].copy(parent=""))
+            Snapshot(events=db.dao().all()).validateActive()
+        } finally { db.close() }
+    }
+
     @Test fun templateMetadataRestoreAndDependencyTransactions() = runBlocking {
         val db=Room.inMemoryDatabaseBuilder(context,LifeDb::class.java).allowMainThreadQueries().build()
         try {

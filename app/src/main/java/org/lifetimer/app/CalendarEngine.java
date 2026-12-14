@@ -67,6 +67,17 @@ public final class CalendarEngine {
         }
     }
 
+    static int offsetDays(String value) {
+        int shift = Integer.parseInt(value);
+        if (shift < -100000 || shift > 100000) throw new IllegalArgumentException("偏移天数超出范围");
+        return shift;
+    }
+    static int ageYears(String value) {
+        int age = Integer.parseInt(value);
+        if (age<0 || age>200) throw new IllegalArgumentException("年龄应为 0 到 200");
+        return age;
+    }
+
     public static Target resolve(String kind, String value, String end, String timeZone,
                                  boolean estimated, LocalDate birth, Target anchor) {
         ZoneId zone = ZoneId.of(timeZone);
@@ -94,16 +105,14 @@ public final class CalendarEngine {
             }
             case "年龄": {
                 if (birth == null) throw new IllegalArgumentException("请关联有生日的人物");
-                int age = Integer.parseInt(value);
-                if (age<0 || age>200) throw new IllegalArgumentException("年龄应为 0 到 200");
+                int age = ageYears(value);
                 LocalDate day = birth.plusYears(age);
                 if (end.equals("3 月 1 日") && birth.getDayOfMonth()==29 && day.getDayOfMonth()==28) day=day.plusDays(1);
                 return new Target(day,day,null,zone,day.toString(),estimated);
             }
             case "相对": {
                 if (anchor == null) throw new IllegalArgumentException("请选择有效的参照事件");
-                int shift = Integer.parseInt(value);
-                if (shift < -100000 || shift > 100000) throw new IllegalArgumentException("偏移天数超出范围");
+                int shift = offsetDays(value);
                 LocalDate a=anchor.first.plusDays(shift), b=anchor.last.plusDays(shift);
                 return new Target(a,b,null,anchor.zone,a.equals(b)?a.toString():a+" 至 "+b,estimated || anchor.estimate);
             }

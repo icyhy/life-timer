@@ -44,12 +44,19 @@ class MainActivity : ComponentActivity() {
         try { model.edits.recover(savedInstanceState?.getString("edit-draft")) }
         catch(e:Exception) { android.widget.Toast.makeText(this,"未能读取草稿，已保存的记录不受影响",android.widget.Toast.LENGTH_LONG).show() }
         enableEdgeToEdge()
-        setContent { MaterialTheme(colorScheme=colors) { LifeTimer(model) } }
+        val clock=ForegroundClock(this); lifecycle.addObserver(clock)
+        setContent { CompositionLocalProvider(LocalWallTime provides clock.time) {
+            MaterialTheme(colorScheme=colors) { LifeTimer(model,clock) }
+        } }
     }
     override fun onSaveInstanceState(outState:Bundle) {
         try { model.edits.checkpoint()?.let { outState.putString("edit-draft",it) } }
         catch(e:Exception) { android.widget.Toast.makeText(this,"草稿暂存失败，请返回保存",android.widget.Toast.LENGTH_LONG).show() }
         super.onSaveInstanceState(outState)
+    }
+    override fun onDestroy() {
+        if(isFinishing) model.edits.finish()
+        super.onDestroy()
     }
 }
 
@@ -58,7 +65,7 @@ data class Editor(val event: Moment?=null,val person: Profile?=null)
 val pages = listOf("时光","人生","足迹","我的")
 
 @Composable
-fun LifeTimer(vm: LifeViewModel) {
+internal fun LifeTimer(vm: LifeViewModel,clock:ForegroundClock) {
     val data by vm.snapshot.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var past by rememberSaveable { mutableStateOf(false) }
@@ -66,26 +73,25 @@ fun LifeTimer(vm: LifeViewModel) {
     var opened by rememberSaveable { mutableStateOf("") }
     var listing by rememberSaveable { mutableStateOf(false) }
     val editing=vm.edits.current?.original
-    var now by remember { mutableStateOf(Instant.now()) }
+    val now=LocalWallTime.current.toInstant()
     val lifecycle=LocalLifecycleOwner.current.lifecycle
     val snackbar=remember { SnackbarHostState() }
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
-    val dated = remember(data,now.epochSecond/60) {
+    val targets = remember(data) {
         data.events.filter { it.state=="active" }.mapNotNull { m ->
-            runCatching { data.target(m) }.getOrNull()?.let { Dated(m,it,it.phase(now)) }
+            runCatching { data.target(m) }.getOrNull()?.let { m to it }
         }
     }
-    val seconds = dated.any { it.target.instant!=null }
+    val seconds = targets.any { it.second.instant!=null }
     LaunchedEffect(lifecycle, seconds) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+        if(seconds) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                now=Instant.now()
-                val tick=if(seconds) 1000L else 60000L
-                delay(tick-System.currentTimeMillis()%tick+10L)
+                clock.refresh()
+                delay(1000L-Math.floorMod(System.currentTimeMillis(),1000L))
             }
         }
     }
-    val events=if (seconds) dated.map { it.copy(phase=it.target.phase(now)) } else dated
+    val events=targets.map { (moment,target) -> Dated(moment,target,target.phase(now)) }
     val detailId=(editing as? Entry)?.momentId ?: opened
     val current=events.find { it.moment.id==detailId }
     LaunchedEffect(data.events) {
@@ -215,9 +221,8 @@ fun ClockPage(all:List<Dated>,data:Snapshot,past:Boolean,focus:String,now:Instan
     Box(Modifier.fillMaxSize()) {
         Lake(past)
         Column {
-            Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
+            ActionRow(Modifier.padding(horizontal=8.dp)) {
                 TextButton(onClick=list) { Text("全部") }
-                Spacer(Modifier.weight(1f))
                 for (p in listOf(true,false)) {
                     TextButton(onClick={switch(p)}) {
                         Text(if(p) "过去" else "未来",fontSize=18.sp,color=if(p==past) Ink else Quiet,
@@ -225,11 +230,10 @@ fun ClockPage(all:List<Dated>,data:Snapshot,past:Boolean,focus:String,now:Instan
                             textDecoration=if(p==past) TextDecoration.Underline else null)
                     }
                 }
-                Spacer(Modifier.weight(1f))
                 TextButton(onClick={edit(Moment())}) { Text("新建") }
             }
             if (items.isEmpty()) {
-                Column(Modifier.fillMaxWidth().padding(top=48.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top=24.dp),horizontalAlignment=Alignment.CenterHorizontally) {
                     Text(if(past) "记下一个走过的日子" else "你在期待哪一天？",fontFamily=FontFamily.Serif,fontSize=23.sp)
                     Spacer(Modifier.height(20.dp))
                     Button(onClick={ edit(Moment(value=LocalDate.now().minusDays(if(past) 1 else -1).toString())) }) {
@@ -264,38 +268,39 @@ fun ClockPage(all:List<Dated>,data:Snapshot,past:Boolean,focus:String,now:Instan
                     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal=22.dp)) {
                         val compact=maxHeight<475.dp
                         val size=min(maxWidth.value,maxHeight.value*.61f)
-                        Column(Modifier.fillMaxWidth().padding(top=if(compact) 0.dp else (maxHeight*.065f)),
-                            horizontalAlignment=Alignment.CenterHorizontally) {
-                            Text(title,Modifier.clickable { detail(m) }.padding(6.dp),fontSize=if(compact) 17.sp else 23.sp,
-                                textAlign=TextAlign.Center,maxLines=2,overflow=TextOverflow.Ellipsis,fontFamily=FontFamily.Serif)
-                            Row(Modifier.clickable {
-                                if(d.phase==Phase.PENDING || goal.first!=goal.last) edit(m)
-                                else vm.write { switchUnit(m,units[(units.indexOf(m.unit)+1)%units.size]) }
-                            }.padding(vertical=5.dp),verticalAlignment=Alignment.Bottom) {
-                                val big=count.matches(Regex("[0-9]+ 天"))
-                                Text(if(big) count.dropLast(2) else count,
-                                    fontSize=if(big) min(130f,size*1.35f/count.dropLast(2).length.coerceAtLeast(4)).sp
-                                        else min(size*.145f,size*1.38f/count.length).coerceAtLeast(15f).sp,
-                                    maxLines=2,fontFamily=FontFamily.Serif,textAlign=TextAlign.Center)
-                                if(big) Text(" 天",Modifier.padding(bottom=(size*.06f).dp),fontSize=20.sp)
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.SpaceBetween) {
+                            Column(Modifier.fillMaxWidth().padding(top=if(compact) 0.dp else (this@BoxWithConstraints.maxHeight*.065f)),
+                                horizontalAlignment=Alignment.CenterHorizontally) {
+                                Text(title,Modifier.clickable { detail(m) }.padding(6.dp),fontSize=if(compact) 17.sp else 23.sp,
+                                    textAlign=TextAlign.Center,maxLines=2,overflow=TextOverflow.Ellipsis,fontFamily=FontFamily.Serif)
+                                Row(Modifier.clickable {
+                                    if(d.phase==Phase.PENDING || goal.first!=goal.last) edit(m)
+                                    else vm.write { switchUnit(m,units[(units.indexOf(m.unit)+1)%units.size]) }
+                                }.padding(vertical=5.dp),verticalAlignment=Alignment.Bottom) {
+                                    val big=count.matches(Regex("[0-9]+ 天"))
+                                    Text(if(big) count.dropLast(2) else count,
+                                        fontSize=if(big) min(130f,size*1.35f/count.dropLast(2).length.coerceAtLeast(4)).sp
+                                            else min(size*.145f,size*1.38f/count.length).coerceAtLeast(15f).sp,
+                                        maxLines=2,fontFamily=FontFamily.Serif,textAlign=TextAlign.Center)
+                                    if(big) Text(" 天",Modifier.padding(bottom=(size*.06f).dp),fontSize=20.sp)
+                                }
+                                TextButton(onClick={edit(m)}) {
+                                    Text(if(d.phase==Phase.PENDING) "确认、延期或取消  ›" else
+                                        listOfNotNull(goal.label.takeIf { goal.first==goal.last },data.tagsById[m.category]?.name,
+                                            if(goal.estimate) "预估" else null).joinToString("   ·   ")+"  ›",color=Quiet)
+                                }
                             }
-                            TextButton(onClick={edit(m)}) {
-                                Text(if(d.phase==Phase.PENDING) "确认、延期或取消  ›" else
-                                    listOfNotNull(goal.label.takeIf { goal.first==goal.last },data.tagsById[m.category]?.name,
-                                        if(goal.estimate) "预估" else null).joinToString("   ·   ")+"  ›",color=Quiet)
-                            }
-                        }
-                        Column(Modifier.align(Alignment.BottomCenter)) {
-                            if (progress>=0 && !compact) {
-                                Text("已走过 %.1f%%".format(progress*100),color=Paper,fontSize=13.sp)
-                                LinearProgressIndicator(progress={progress.toFloat()},modifier=Modifier.fillMaxWidth().padding(top=8.dp),
-                                    color=Color(0xFFFFDBA0),trackColor=Paper.copy(.35f))
-                            }
-                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
-                                horizontalArrangement=Arrangement.SpaceBetween) {
-                                TextButton(onClick={detail(m)}) { Text("事件详情  ›",color=Paper) }
-                                Text("${i+1} / ${items.size}",color=Paper,fontSize=13.sp)
-                                TextButton(onClick={ vm.write { pin(m) } }) { Text(if(m.pinned) "取消置顶" else "置顶",color=Paper) }
+                            Column(Modifier.fillMaxWidth().background(Ink.copy(alpha=.85f))) {
+                                if (progress>=0) {
+                                    Text("已走过 %.1f%%".format(progress*100),color=Paper,fontSize=13.sp)
+                                    LinearProgressIndicator(progress={progress.toFloat()},modifier=Modifier.fillMaxWidth().padding(top=8.dp),
+                                        color=Color(0xFFFFDBA0),trackColor=Paper.copy(.35f))
+                                }
+                                ActionRow {
+                                    TextButton(onClick={detail(m)}) { Text("事件详情  ›",color=Paper) }
+                                    Text("${i+1} / ${items.size}",color=Paper,fontSize=13.sp)
+                                    TextButton(onClick={ vm.write { pin(m) } }) { Text(if(m.pinned) "取消置顶" else "置顶",color=Paper) }
+                                }
                             }
                         }
                     }

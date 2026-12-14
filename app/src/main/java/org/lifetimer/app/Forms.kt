@@ -17,6 +17,12 @@ import java.time.*
 import java.time.format.DateTimeParseException
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
+fun ActionRow(modifier:Modifier=Modifier,content:@Composable ()->Unit) {
+    FlowRow(modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceAround) { content() }
+}
+
+@Composable
 fun Header(title:String,close:(()->Unit)?=null) {
     Row(Modifier.fillMaxWidth().padding(vertical=8.dp), verticalAlignment=Alignment.CenterVertically) {
         if(close!=null) TextButton(onClick=close) { Text("‹ 返回") }
@@ -44,7 +50,7 @@ fun Field(label:String,text:String,lines:Int=1,change:(String)->Unit) {
 @Composable
 fun DateField(label:String,value:String,change:(String)->Unit) {
     val context=LocalContext.current
-    val date=runCatching { LocalDate.parse(value) }.getOrDefault(LocalDate.now())
+    val date=runCatching { LocalDate.parse(value) }.getOrDefault(LocalWallTime.current.toLocalDate())
     CompositionLocalProvider(LocalSaveableStateRegistry provides null) { OutlinedTextField(value=value,onValueChange=change,label={Text(label)},singleLine=true,
         modifier=Modifier.fillMaxWidth(),shape=MaterialTheme.shapes.medium,trailingIcon={
             TextButton(onClick={
@@ -123,7 +129,7 @@ fun EventForm(source:Moment,data:Snapshot,vm:LifeViewModel,close:()->Unit,saved:
     val draft=vm.edits.draft<Moment>() ?: return
     var m by vm.edits.binding(draft)
     val existing=source.id in data.byId
-    val date=LocalDate.now().toString()
+    val date=LocalWallTime.current.toLocalDate().toString()
     var cancelling by rememberSaveable { mutableStateOf(false) }
     val auto=remember(data,source) { runCatching { data.autoTime(source) }.getOrNull() }
     Form(if(existing) "校正事件" else "新建事件",close) {
@@ -209,7 +215,7 @@ fun EventForm(source:Moment,data:Snapshot,vm:LifeViewModel,close:()->Unit,saved:
             val next=m.copy(title=m.title.trim(),value=m.value.trim(),extra=m.extra.trim(),zone=m.zone.trim(),
                 start=m.start.trim(),others=m.others.split(',').filter { it.isNotBlank() && it!=m.owner }.joinToString(",")).editedFrom(if(draft.restore && auto!=null) auto else source)
             try {
-                data.validate(next)
+                data.validate(next,data)
                 vm.submit {
                     val result=if(draft.restore && !next.corrected) restoreAuto(next) else next.also { saveEvent(it) }
                     saved(result)
@@ -239,16 +245,16 @@ fun EventList(events:List<Dated>,data:Snapshot,close:()->Unit,select:(Moment)->U
     var pending by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().padding(horizontal=18.dp)) {
         Header("全部事件",close)
-        Field("搜索事件",query) { query=it }
-        Row {
-            Box(Modifier.weight(1f)) { Pick("",listOf("" to "全部人物")+data.people.map { it.id to it.name },person) { person=it } }
-            Box(Modifier.weight(1f)) { Pick("",listOf("" to "全部分类")+data.tags.map { it.id to it.name },category) { category=it } }
-        }
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-            FilterChip(selected=pending,onClick={pending=!pending},label={Text("待确认 · "+events.count { it.phase==CalendarEngine.Phase.PENDING })})
-            TextButton(onClick=add) { Text("＋ 新建") }
-        }
         LazyColumn {
+            item {
+                Field("搜索事件",query) { query=it }
+                Pick("",listOf("" to "全部人物")+data.people.map { it.id to it.name },person) { person=it }
+                Pick("",listOf("" to "全部分类")+data.tags.map { it.id to it.name },category) { category=it }
+                ActionRow {
+                    FilterChip(selected=pending,onClick={pending=!pending},label={Text("待确认 · "+events.count { it.phase==CalendarEngine.Phase.PENDING })})
+                    TextButton(onClick=add) { Text("＋ 新建") }
+                }
+            }
             val shown=events.filter { d -> d.moment.title.contains(query,true) &&
                 (person.isBlank() || d.moment.involves(person)) &&
                 (category.isBlank() || category==d.moment.category) &&

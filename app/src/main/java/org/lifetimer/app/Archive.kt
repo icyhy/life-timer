@@ -34,8 +34,9 @@ object Archive {
             else -> "bin"
         }
     }
-    fun write(data:Snapshot,photos:File,output:OutputStream) {
+    fun write(data:Snapshot,photos:File,output:OutputStream,onClosed:()->Unit={}) {
         ZipOutputStream(BufferedOutputStream(output)).use { zip ->
+            data.events.forEach(data::validateLinks)
             zip.setComment(BackupZip.marker)
             val hashes=mutableMapOf<String,String>(); var total=0L; var notesSize=0L
             fun member(path:String,input:InputStream,limit:Long) {
@@ -103,5 +104,6 @@ object Archive {
             }
             markdown(BackupZip.manifest,BackupZip.sums(hashes))
         }
+        onClosed()
     }
 }

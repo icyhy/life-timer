@@ -112,7 +112,8 @@ data class Snapshot(
     val byId = events.associateBy { it.id }
     val peopleById = people.associateBy { it.id }
     val tagsById = tags.associateBy { it.id }
-    fun target(event: Moment): CalendarEngine.Target {
+    fun target(event: Moment): CalendarEngine.Target = requireNotNull(resolve(event,false))
+    private fun resolve(event:Moment,allowDormant:Boolean):CalendarEngine.Target? {
         val chain = ArrayList<Moment>()
         val seen = hashSetOf<String>()
         var m = event
@@ -122,6 +123,12 @@ data class Snapshot(
             m = byId[m.anchor] ?: error("请选择参照事件")
         }
         val birth = peopleById[m.owner]?.birth?.takeIf { it.isNotBlank() }?.let { LocalDate.parse(it) }
+        if(allowDormant && event.state!="active" && m.state!="active" && m.kind=="年龄" && !m.corrected &&
+            peopleById[m.owner]?.birth=="" && m.template in listOf("age:${m.value}","retirement")) {
+            CalendarEngine.ageYears(m.value)
+            chain.forEach { CalendarEngine.offsetDays(it.value) }
+            return null
+        }
         var result = CalendarEngine.resolve(m.kind,m.value,m.extra,m.zone,m.estimated,birth,null)
         for (relative in chain.asReversed()) {
             result = CalendarEngine.resolve("相对",relative.value,"",relative.zone,relative.estimated,null,result)
@@ -129,26 +136,42 @@ data class Snapshot(
         return result
     }
 
-    fun validate(event: Moment) {
-        require(event.title.isNotBlank()) { "请填写事件名称" }
-        val visiting=hashSetOf<String>()
-        val done=hashSetOf<String>()
-        val pending=ArrayDeque<Pair<Moment,Boolean>>()
-        pending.addLast(event to false)
-        while(pending.isNotEmpty()) {
-            val (node,leaving)=pending.removeLast()
-            if(leaving) { visiting.remove(node.id); done.add(node.id); continue }
-            if(node.id in done) continue
-            require(visiting.add(node.id)) { "上级或参照事件不能循环引用" }
-            pending.addLast(node to true)
-            val links=listOfNotNull(node.parent.takeIf(String::isNotEmpty),node.anchor.takeIf { node.kind=="相对" })
-            for(id in links.distinct()) {
+    private fun height(event:Moment):Int {
+        val stack=ArrayDeque<Pair<Moment,Boolean>>()
+        val path=hashSetOf<String>(); val heights=mutableMapOf<String,Int>()
+        stack.addLast(event to false)
+        while(stack.isNotEmpty()) {
+            val (node,exit)=stack.removeLast()
+            val links=listOfNotNull(node.parent.takeIf(String::isNotEmpty),node.anchor.takeIf { node.kind=="相对" }).distinct()
+            if(exit) {
+                heights[node.id]=1+(links.maxOfOrNull { heights.getValue(it) } ?: 0)
+                path.remove(node.id); continue
+            }
+            if(node.id in heights) continue
+            require(path.add(node.id)) { "上级或参照事件不能循环引用" }
+            stack.addLast(node to true)
+            for(id in links) {
                 val dependency=if(id==event.id) event else byId[id]
                 require(dependency!=null && (node.state!="active" || dependency.state=="active")) { "请先恢复或选择有效的上级、参照事件" }
-                pending.addLast(dependency to false)
+                stack.addLast(dependency to false)
             }
         }
-        val goal = target(event)
+        return heights.getValue(event.id)
+    }
+    fun validateLinks(event:Moment) = checkDepth(event,null)
+    private fun checkDepth(event:Moment,previous:Snapshot?) {
+        val depth=height(event)
+        if(depth<=64) return
+        val old=previous?.byId?.get(event.id)
+        require(previous!=null && old!=null && old.anchor==event.anchor && depth<=previous.height(old)) { "事件关联超过 64 层，请缩短后再导出" }
+    }
+    fun validate(event: Moment,previous:Snapshot?=null) {
+        require(event.title.isNotBlank()) { "请填写事件名称" }
+        checkDepth(event,previous)
+        val goal=resolve(event,true) ?: run {
+            if(event.start.isNotBlank()) LocalDate.parse(event.start)
+            return
+        }
         require(goal.first.year in 1..9999 && goal.last.year in 1..9999) { "年份超出范围" }
         if (event.start.isNotBlank()) {
             require(goal.first == goal.last && LocalDate.parse(event.start) < goal.first) {
@@ -157,8 +180,8 @@ data class Snapshot(
         }
     }
 
-    fun validateActive()=events.filter { it.state=="active" }.forEach {
-        try { validate(it) } catch (e:Exception) {
+    fun validateActive(previous:Snapshot?=null)=events.forEach {
+        try { if(it.state=="active") validate(it,previous) else checkDepth(it,previous) } catch (e:Exception) {
             throw IllegalArgumentException("「${it.title}」：${e.message}",e)
         }
     }
@@ -185,7 +208,7 @@ class LifeStore(private val db: LifeDb) {
         val before=Snapshot(dao.profiles(),dao.tags(),rows)
         val changes=before.profileChanges(p).associateBy { it.after.id }
         before.copy(people=before.people.filterNot { it.id==p.id }+p,
-            events=rows.filterNot { it.id in changes }+changes.values.map { it.after }).validateActive()
+            events=rows.filterNot { it.id in changes }+changes.values.map { it.after }).validateActive(before)
         dao.write(p)
         changes.values.forEach { dao.write(it.after) }
         changes.values.count { it.before==null }
@@ -206,7 +229,7 @@ class LifeStore(private val db: LifeDb) {
             before!=null -> m.copy(corrected=m.corrected || m.editedFrom(before).corrected)
             else -> m
         }
-        snapshot.copy(events=all.filterNot { it.id==m.id }+next).validateActive()
+        snapshot.copy(events=all.filterNot { it.id==m.id }+next).validateActive(snapshot)
         if(next.pinned) dao.unpin()
         dao.write(next)
         next
@@ -230,7 +253,7 @@ class LifeStore(private val db: LifeDb) {
         val current=requireNotNull(snapshot.byId[moment.id]) { "事件不存在" }
         val base=if(state=="active" && !current.corrected && current.template.isNotEmpty()) snapshot.autoTime(current) else current
         val next=base.copy(state=state,pinned=false)
-        snapshot.copy(events=snapshot.events.filterNot { it.id==next.id }+next).validateActive()
+        snapshot.copy(events=snapshot.events.filterNot { it.id==next.id }+next).validateActive(snapshot)
         dao.write(next)
     }
 
@@ -247,8 +270,32 @@ class LifeStore(private val db: LifeDb) {
 }
 
 class LifeViewModel(app: Application): AndroidViewModel(app) {
-    val edits=EditSession(File(app.noBackupFilesDir,"edit-drafts")) { uri ->
+    private companion object {
+        var cleaned=false
+        @Synchronized fun draftDirectory(app:Application)=File(app.noBackupFilesDir,"edit-drafts").also {
+            if(!cleaned) { EditSession.cleanUncheckpointedPhotos(it); cleaned=true }
+        }
+    }
+    val edits=EditSession(draftDirectory(app)) { uri ->
         runCatching { app.contentResolver.releasePersistableUriPermission(Uri.parse(uri),Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    }
+    fun selectPhoto(draft:EditDraft<Entry>,uri:Uri) {
+        if(edits.current?.original!=draft.original || !edits.beginSave()) return
+        viewModelScope.launch {
+            var staged:File?=null
+            try {
+                val dest=edits.newPhoto(); staged=dest
+                withContext(Dispatchers.IO) {
+                    val app=getApplication<Application>()
+                    copyPhoto(app,app.pickedDocument(uri),dest)
+                }
+                edits.failed("")
+                edits.update(draft) { it.copy(photo=dest.name) }
+                if(edits.current?.photo==dest.name) staged=null
+            } catch(ex:CancellationException) { throw ex }
+            catch(ex:Exception) { edits.failed("照片未添加：${ex.message.orEmpty()}，请重新选择") }
+            finally { staged?.delete() }
+        }
     }
     fun submit(action:suspend LifeStore.()->Unit) {
         if(!edits.beginSave()) return
@@ -260,6 +307,30 @@ class LifeViewModel(app: Application): AndroidViewModel(app) {
     }
     private val db = Room.databaseBuilder(app,LifeDb::class.java,"life-timer.db").build()
     val store = LifeStore(db)
+    private val receipts=app.getSharedPreferences("backup",0)
+    val backupProblem=androidx.compose.runtime.mutableStateOf<String?>(null)
+    val lastExport=MutableStateFlow(receipts.getLong("exportedAt",0L))
+    internal suspend fun exportBackup(uri:Uri)=withContext(Dispatchers.IO) {
+        val app=getApplication<Application>()
+        val data=db.withTransaction { RestoreRoom.snapshot(db.dao()) }
+        val target=app.pickedDocument(uri)
+        val photos=File(app.filesDir,"photos")
+        val staged=File.createTempFile("checked-", ".zip", app.cacheDir)
+        try {
+            staged.outputStream().use { Archive.write(data,photos,it) }
+            staged.inputStream().use { input -> BackupZip.read(input,app.cacheDir) }.use { backup ->
+                val preview=BackupPreview.compare(data,backup,photos)
+                val errors=preview.errors+RestoreImages.errors(backup)
+                check(backup.verified && errors.isEmpty() && preview.conflictIds.isEmpty()) { errors.firstOrNull() ?: "导出校验失败" }
+            }
+            requireNotNull(app.contentResolver.openOutputStream(target,"wt")) { "目标文件无法打开" }.use { output ->
+                staged.inputStream().use { it.copyTo(output) }
+            }
+            val time=System.currentTimeMillis()
+            check(receipts.edit().putLong("exportedAt",time).commit()) { "ZIP 已关闭，但未能记录导出时间" }
+            lastExport.value=time
+        } finally { staged.delete() }
+    }
     internal suspend fun restoreBackup(backup:ReadBackup,preview:BackupPreview,photos:File) {
         RestoreRoom.confirm(db,backup,preview,photos)
     }

@@ -1,6 +1,16 @@
 # Life Timer 开发交接
 
-## 当前交接 · v0.2.0 本地测试版
+## 当前交接 · v0.2.1（versionCode 3）
+
+2026-12-14。从 `266c943` 的 v0.2.0 试用版源码继续，在原工作区修改，未写 Git。Room v1、数据库名、标准包和 `.trial` 后缀不变，未接触签名或 SDK 配置。交付的是源码，不是已验收的安装包。
+
+- `Snapshot.validateLinks` 统一保存、导出和解析时的关联深度。备份允许保留因缺生日暂不能求日期的非活动自动年龄节点，不给它补造生日。`profileChanges` 按所属人物和模板找回原行。`RestoreRoom` 逆导出顺序插入新手记，与 DAO 的同日 `rowid DESC` 配套。
+- 导出读取事务内的快照；`Archive.write` 完成 ZIP 和目标流关闭后才执行成功回调。最近导出时间在应用私有偏好中，不进入 ZIP，不修改 Room。恢复和导出失败会提示下一步操作。
+- 新选图使用临时读取权，`EditSession` 在独立草稿目录保存有界副本；替换、放弃和保存后清理。冷启动仅清除无检查点的遗留照片目录，不扫描或撤销其他权限。已保存检查点的旧 URI 草稿仍可重试或重新选图。
+- `ForegroundClock` 在恢复前台时读取系统时间和时区，并订阅前台时钟广播。生活周历、公式和事件详情读取相同时间。`ActionRow` 和可滚动布局用于小屏操作。
+- 下次在可写的离线 Gradle 环境中依次运行 `./gradlew --offline :app:testDebugUnitTest`、`./gradlew --offline -PsimulateAndroid :app:testDebugUnitTest`，分别留存报告。优先复核内存 Room 的连续观察测试、时钟广播、窄屏 200% 字体与系统文件选择器，然后再决定是否构建同签名试用包。不要用真实数据库做写入验收。
+
+## 历史交接 · v0.2.0 本地测试版
 
 2026-12-13。以 `main` 的 `b81a3a1` 为基线，versionCode 2。保留 Room v1，改动在工作区，包含新增源码和测试。接手时先查看 `git status -sb` 和未跟踪文件。本地验证见 [验收记录](VERIFICATION.md)。下方 v0.1.0 交接作为历史资料保留。
 

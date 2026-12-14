@@ -4,6 +4,11 @@ import androidx.room.Room
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -14,6 +19,35 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[28])
 class RestoreRoomTest {
+    @Test fun oneObserverSeesEveryMutationAndOriginalJournalOrderAfterImport() = runBlocking {
+        val db=Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),LifeDb::class.java).allowMainThreadQueries().build()
+        val root=kotlin.io.path.createTempDirectory().toFile(); val store=LifeStore(db)
+        val changes=Channel<Snapshot>(Channel.UNLIMITED)
+        val observer=launch { store.state.collect { changes.send(it) } }
+        suspend fun observe(matches:(Snapshot)->Boolean) = withTimeout(5000) {
+            var snapshot=changes.receive()
+            while(!matches(snapshot)) snapshot=changes.receive()
+            snapshot
+        }
+        try {
+            observe { it.events.isEmpty() }
+            val event=Moment(id="first",title="合成事件")
+            store.saveEvent(event); observe { it.byId[event.id]==event }
+            val edited=event.copy(title="修改"); store.saveEvent(edited); observe { it.byId[event.id]==edited }
+            store.setState(edited,"deleted"); observe { it.byId[event.id]?.state=="deleted" }
+            store.setState(edited,"active"); observe { it.byId[event.id]==edited }
+            val imported=event.copy(id="imported")
+            val entries=listOf("second","first-entry").map { Entry(it,imported.id,"2000-01-01",it) }
+            val bytes=ByteArrayOutputStream(); Archive.write(Snapshot(events=listOf(imported),entries=entries),root,bytes)
+            BackupZip.read(bytes.toByteArray().inputStream(),root).use { backup ->
+                val preview=BackupPreview.compare(RestoreRoom.snapshot(db.dao()),backup,root)
+                RestoreRoom.confirm(db,backup,preview,root)
+                val refreshed=observe { it.byId[imported.id]==imported && it.entries.size==2 }
+                assertEquals(entries,refreshed.entries)
+            }
+        } finally { observer.cancelAndJoin(); db.close(); root.deleteRecursively() }
+    }
+
     @Test fun malformedArchiveCannotPartiallyImportValidRows() = runBlocking {
         val db=Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),LifeDb::class.java).allowMainThreadQueries().build()
         val root=kotlin.io.path.createTempDirectory().toFile()

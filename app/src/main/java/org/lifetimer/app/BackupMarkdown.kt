@@ -128,18 +128,8 @@ object BackupMarkdown {
         } catch(ex:Exception) { errors+="$path: ${ex.message ?: "属性无效"}" }
         val data=Snapshot(profiles,tags,events,entries,stats)
         fun check(id:String,action:()->Unit) { try { action() } catch(ex:Exception) { errors+="${seen[id]}: ${ex.message ?: "关联无效"}" } }
-        val depths=mutableMapOf<String,Int>(); val visiting=mutableSetOf<String>()
-        fun depth(moment:Moment,level:Int):Int {
-            depths[moment.id]?.let { return it }; require(level<64 && visiting.add(moment.id)) { "事件循环或关联超过 64 层" }
-            try {
-                val result=1+listOf(moment.anchor,moment.parent).filter(String::isNotEmpty).maxOfOrNull { ref ->
-                    val target=data.byId[ref] ?: error("事件引用不存在: $ref")
-                    require(moment.state!="active" || target.state=="active") { "引用非活动事件: $ref" }; depth(target,level+1)
-                }.let { it ?: 0 }; require(result<=64); depths[moment.id]=result; return result
-            } finally { visiting.remove(moment.id) }
-        }
         for(moment in events) check(moment.id) {
-            depth(moment,0); ZoneId.of(moment.zone); data.validate(moment)
+            ZoneId.of(moment.zone); data.validate(moment)
             if(moment.kind=="时刻") require(moment.extra in listOf("","第一次","第二次")) { "重复时刻的选择无效" }
             if(moment.kind=="年龄") require(moment.extra in listOf("","2 月 28 日","3 月 1 日")) { "闰日约定无效" }
             if(moment.start.isNotEmpty()) require(LocalDate.parse(moment.start).year in 1..9999) { "进度开始年份无效" }
