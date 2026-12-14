@@ -137,7 +137,8 @@ internal fun LifeTimer(vm: LifeViewModel,clock:ForegroundClock) {
             }
         }
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding).imePadding()) {
+        // safeDrawing already includes the IME when the bottom bar is hidden.
+        Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             when {
                 data.tags.isEmpty() -> CircularProgressIndicator()
                 editing is Profile -> ProfileForm(editing,vm,::close)

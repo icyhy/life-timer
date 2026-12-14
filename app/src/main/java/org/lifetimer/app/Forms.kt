@@ -31,11 +31,16 @@ fun Header(title:String,close:(()->Unit)?=null) {
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 fun Form(title:String,close:(()->Unit)?=null,body:@Composable ColumnScope.()->Unit) {
-    Column(Modifier.fillMaxSize().padding(horizontal=20.dp)) {
-        Header(title,close)
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom=32.dp),
-            verticalArrangement=Arrangement.spacedBy(12.dp),content=body)
+    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal=20.dp)) {
+        // A landscape keyboard can leave less than a header plus one text field.
+        val showHeader = maxHeight >= 152.dp || !WindowInsets.isImeVisible
+        Column(Modifier.fillMaxSize()) {
+            if (showHeader) Header(title,close)
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom=32.dp),
+                verticalArrangement=Arrangement.spacedBy(12.dp),content=body)
+        }
     }
 }
 
