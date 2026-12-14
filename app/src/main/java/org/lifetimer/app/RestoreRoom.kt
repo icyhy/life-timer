@@ -9,7 +9,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal object RestoreRoom {
-    private val restoring=Mutex()
+    internal val restoring=Mutex()
     suspend fun recover(db:LifeDb,photos:File) = withContext(Dispatchers.IO) {
         restoring.withLock {
             val refs=db.dao().backupEntries().flatMap { it.images() }.map { it.id }.toSet()
@@ -24,7 +24,9 @@ internal object RestoreRoom {
             try {
                 db.withTransaction {
                     val existing=db.dao().entry(entry.id)?.images().orEmpty().map { it.id }.toSet()
-                    for(image in entry.images()) require(image.id in staged || image.id in existing) { "草稿照片缺失，请重新选择后保存" }
+                    val images=entry.images()
+                    for(image in images) require(image.id in staged || image.id in existing) { "草稿照片缺失，请重新选择后保存" }
+                    remainingAlbumBytes(images) { id -> staged[id] ?: File(photos,id) }
                     for((id,file) in staged) files.install(id,BackupPhoto(file,BackupZip.hash(file)))
                     LifeStore(db).record(entry)
                 }

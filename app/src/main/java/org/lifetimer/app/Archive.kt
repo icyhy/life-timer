@@ -20,7 +20,7 @@ object Archive {
         append('"')
     }
     private fun name(s:String)=s.filter { it.isLetterOrDigit() || it=='-' }.take(36).ifEmpty { "未命名" }
-    private fun imageExtension(file:File):String {
+    internal fun imageExtension(file:File):String {
         val bytes=ByteArray(16)
         file.inputStream().use { it.read(bytes) }
         val header=String(bytes,Charsets.ISO_8859_1)
@@ -50,6 +50,19 @@ object Archive {
                 require(notesSize<=BackupZip.notesLimit) { "笔记总大小超过限制" }
                 member(path,bytes.inputStream(),BackupZip.mib.toLong())
             }
+            val media=mutableMapOf<String,String>()
+            documents(data,{ id -> media.getOrPut(id) {
+                val file=File(photos,id)
+                require(file.isFile && file.length() in 1..BackupZip.photoLimit && file.canonicalFile==File(photos.canonicalFile,id)) { "手记照片缺失或无效，未能完整导出" }
+                val filename=id+"."+imageExtension(file)
+                file.inputStream().use { member("人生计时器/附件/$filename",it,BackupZip.photoLimit) }; filename
+            } }) { path,text -> markdown("人生计时器/$path",text) }
+            markdown(BackupZip.manifest,BackupZip.sums(hashes))
+        }
+        onClosed()
+    }
+
+    internal fun documents(data:Snapshot,filename:(String)->String,markdown:(String,String)->Unit) {
             fun note(folder:String,title:String,id:String,type:String,body:String="",vararg fields:Pair<String,Any>) {
                 val text=buildString {
                     append("---\nlt_schema: 1\nlt_type: $type\nlt_id: ${quoted(id)}\nlt_title: ${quoted(title)}\n")
@@ -66,7 +79,7 @@ object Archive {
                     append(body)
                     append('\n')
                 }
-                markdown("人生计时器/$folder/${name(title)}-${name(id)}.md",text)
+                markdown("$folder/${name(title)}-${name(id)}.md",text)
             }
             for(p in data.people) note("人物",p.name,p.id,"person","",
                 "birth" to p.birth,"relation" to p.relation,"gender" to p.gender,"zone" to p.zone,
@@ -86,25 +99,16 @@ object Archive {
                 "owner" to m.owner,"category" to m.category,"template" to m.template,
                 "corrected" to m.corrected,"state" to m.state,"pinned" to m.pinned,
                 "anchor" to m.anchor,"parent" to m.parent,"progress_start" to m.start,"unit" to m.unit,"cover" to m.cover)
-            val copied=mutableSetOf<String>()
             for(e in data.entries) {
                 var link=""
                 var attachment=""
                 val albumFiles=mutableListOf<String>()
                 for(image in e.images()) {
-                    val file=File(photos,image.id)
-                    require(file.isFile && file.length() in 1..BackupZip.photoLimit && file.canonicalFile==File(photos.canonicalFile,image.id)) { "手记照片缺失或无效，未能完整导出" }
-                    val filename=image.id+"."+imageExtension(file)
-                    if(copied.add(filename)) {
-                        file.inputStream().use { member("人生计时器/附件/$filename",it,BackupZip.photoLimit) }
-                    }
-                    if(image.id==e.picture) { attachment=filename; link="\n\n![](../附件/$attachment)" } else albumFiles+=filename
+                    val name=filename(image.id)
+                    if(image.id==e.picture) { attachment=name; link="\n\n![](../附件/$attachment)" } else albumFiles+=name
                 }
                 note("记录",e.date,e.id,"entry",e.body+link+albumLinks(albumFiles),"event" to e.momentId,"date" to e.date,"picture" to attachment,
                     "album" to e.album,"album_files" to albumFiles.joinToString(","),"deleted" to e.deleted)
             }
-            markdown(BackupZip.manifest,BackupZip.sums(hashes))
-        }
-        onClosed()
     }
 }

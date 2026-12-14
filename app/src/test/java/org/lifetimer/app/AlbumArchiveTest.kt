@@ -6,6 +6,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AlbumArchiveTest {
+    @Test fun albumBudgetCountsOriginalBytesAcrossFiles() {
+        val root=kotlin.io.path.createTempDirectory().toFile()
+        try {
+            val images=listOf("aa","bb","cc").map { AlbumImage(it) }
+            val sizes=listOf(BackupZip.photoLimit,BackupZip.photoLimit,BackupZip.albumLimit-2*BackupZip.photoLimit)
+            for((image,size) in images.zip(sizes)) java.io.RandomAccessFile(File(root,image.id),"rw").use { it.setLength(size) }
+            fun remaining()=remainingAlbumBytes(images) { File(root,it) }
+            assertEquals(0L,remaining())
+            File(root,"cc").appendBytes(byteArrayOf(0))
+            assertThrows(IllegalArgumentException::class.java) { remaining() }
+        } finally { root.deleteRecursively() }
+    }
     @Test fun independentVersionOneManifestAndSinglePicture() {
         val directory=kotlin.io.path.createTempDirectory().toFile()
         try {

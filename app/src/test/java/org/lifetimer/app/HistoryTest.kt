@@ -7,6 +7,12 @@ import org.junit.Test
 
 class HistoryTest {
     private fun day(value:String)=LocalDate.parse(value)
+    @Test fun timedEventEntersHistoryWithoutChangingCalendarDate() {
+        val data=Snapshot(events=listOf(Moment(kind="时刻",value="2024-06-03T12:30",zone="UTC")))
+        val due=Instant.parse("2024-06-03T12:30:00Z")
+        assertTrue(data.history(due.minusSeconds(1)).isEmpty())
+        assertEquals(day("2024-06-03"),data.history(due).single().date)
+    }
     @Test fun birthdayWeeksCrossYearAndAgeChangesOnAnniversary() {
         assertEquals(day("2023-12-30"),weekStart(day("2023-12-30"),day("2024-01-02")))
         assertEquals(22,ageOn(day("2000-02-29"),day("2023-02-27")))

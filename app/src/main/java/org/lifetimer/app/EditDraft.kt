@@ -82,6 +82,7 @@ class EditSession(private val directory:File,private val releasePhoto:(String)->
         return File(photoDir(),name)
     }
     fun newPhoto():File { photoDir().mkdirs(); return photoFile(uid()) }
+    internal fun stagedPhoto(id:String)=runCatching { photoFile(id) }.getOrNull()?.takeIf(File::isFile)
     private fun file()=File(directory,token)
     fun checkpoint():String? {
         val snapshot=current ?: return null
@@ -97,7 +98,23 @@ class EditSession(private val directory:File,private val releasePhoto:(String)->
         if(current!=null || saved==null || runCatching { UUID.fromString(saved).toString() }.getOrNull()!=saved) return
         token=saved
         if(!file().exists()) return
-        ObjectInputStream(file().inputStream().buffered()).use {
+        val stream=object:ObjectInputStream(file().inputStream().buffered()) {
+            override fun readClassDescriptor():ObjectStreamClass {
+                val saved=super.readClassDescriptor()
+                val type=when(saved.serialVersionUID) {
+                    5462658797113530143L -> Moment::class.java
+                    38150927159906127L -> Entry::class.java
+                    else -> return saved
+                }
+                val local=ObjectStreamClass.lookup(type)
+                val fields=saved.fields; val expected=local.fields
+                return if(saved.name==local.name && fields.size==expected.size && fields.indices.all { index ->
+                    val field=fields[index]; val other=expected[index]
+                    field.name==other.name && field.typeCode==other.typeCode && field.typeString==other.typeString
+                }) local else saved
+            }
+        }
+        stream.use {
             val loaded=it.readObject() as EditDraft<*>
             discarding=it.readBoolean(); current=loaded
         }

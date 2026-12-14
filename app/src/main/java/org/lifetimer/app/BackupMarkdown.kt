@@ -54,7 +54,7 @@ object BackupMarkdown {
         require(items.all(safeId::matches) && items.distinct()==items) { "人物标识无效或重复" }; return items
     }
 
-    fun scan(files:Map<String,String>):MarkdownScan {
+    fun scan(files:Map<String,String>,validateReferences:Boolean=true):MarkdownScan {
         val notes=mutableListOf<BackupNote>(); val ignored=mutableListOf<String>(); val errors=mutableListOf<String>()
         val profiles=mutableListOf<Profile>(); val tags=mutableListOf<Category>(); val events=mutableListOf<Moment>()
         val entries=mutableListOf<Entry>(); val stats=mutableListOf<Statistic>(); val seen=mutableMapOf<String,String>()
@@ -136,6 +136,7 @@ object BackupMarkdown {
             notes+=BackupNote(path,id,type,raw,fields,body,(fields.keys-used)+if(unusedBody) setOf("正文或标题") else emptySet(),attachments)
         } catch(ex:Exception) { errors+="$path: ${ex.message ?: "属性无效"}" }
         val data=Snapshot(profiles,tags,events,entries,stats)
+        if(!validateReferences) return MarkdownScan(notes,ignored,errors,data)
         val media=entries.groupBy { it.momentId }.mapValues { (_,rows) -> rows.flatMap { it.images() }.map { it.id }.toSet() }
         fun check(id:String,action:()->Unit) { try { action() } catch(ex:Exception) { errors+="${seen[id]}: ${ex.message ?: "关联无效"}" } }
         for(moment in events) check(moment.id) {

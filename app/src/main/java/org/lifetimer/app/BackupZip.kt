@@ -20,6 +20,7 @@ internal object BackupZip {
     const val totalLimit=128L*mib
     const val photoLimit=50L*mib
     const val notesLimit=8L*mib
+    const val albumLimit=totalLimit-notesLimit
     private val photoPath=Regex("人生计时器/附件/([a-f0-9-]{1,128})\\.(jpg|png|gif|webp|avif|heic|bin)")
     fun transfer(input:InputStream,output:OutputStream?,limit:Long,digest:MessageDigest?=null):Long {
         val buffer=ByteArray(32768); var size=0L

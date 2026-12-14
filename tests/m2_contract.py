@@ -10,6 +10,10 @@ SRC = ROOT / 'app/src/main/java/org/lifetimer/app'
 
 
 class Migration(unittest.TestCase):
+    def test_week_markers_follow_the_foreground_clock(self):
+        grid=(SRC / 'Pages.kt').read_text().split('fun WeekGrid(',1)[1].split('fun Timeline(',1)[0]
+        self.assertRegex(grid, r'val counts=remember\([^)]*\bnow\b[^)]*\)')
+
     def test_multi_photo_notes_have_renderable_links(self):
         for name in ['Archive','BackupMarkdown']:
             self.assertTrue('albumLinks(' in (SRC / f'{name}.kt').read_text(), name)

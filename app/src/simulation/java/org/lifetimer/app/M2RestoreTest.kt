@@ -17,6 +17,37 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[28])
 class M2RestoreTest {
+    @Test fun pickingOneByteOverRemainingBudgetDiscardsOnlyTheCopy() {
+        val context=RuntimeEnvironment.getApplication()
+        val root=kotlin.io.path.createTempDirectory().toFile()
+        try {
+            val bytes=java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQjqsDAAF3APD80QbqAAAAAElFTkSuQmCC")
+            val original=File(root,"original").apply { writeBytes(bytes) }
+            val copy=File(root,"copy"); val uri=android.net.Uri.fromFile(original)
+            assertThrows(IllegalArgumentException::class.java) { copyPhoto(context,uri,copy,original.length()-1) }
+            assertFalse(copy.exists()); assertArrayEquals(bytes,original.readBytes())
+            copyPhoto(context,uri,copy,original.length())
+            assertArrayEquals(bytes,copy.readBytes())
+        } finally { root.deleteRecursively() }
+    }
+    @Test fun oversizedAlbumEditLeavesStoredJournalAndPhotosAlone() = runBlocking {
+        val db=Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),LifeDb::class.java).build()
+        val root=kotlin.io.path.createTempDirectory().toFile()
+        try {
+            val photos=File(root,"photos").apply { mkdir() }
+            val original=Entry("entry","event","2020-01-01","original","aa")
+            db.dao().write(Moment(id="event")); db.dao().write(original)
+            val retained=File(photos,"aa")
+            val staged=listOf("bb","cc").associateWith { File(root,it) }
+            for(file in staged.values+retained) java.io.RandomAccessFile(file,"rw").use { it.setLength(BackupZip.photoLimit) }
+            val edit=original.copy(picture="",album=listOf("aa","bb","cc").map { AlbumImage(it) }.encoded())
+            val failure=runCatching { RestoreRoom.record(db,photos,staged,edit) }.exceptionOrNull()
+            assertTrue(failure is IllegalArgumentException)
+            assertEquals(original,db.dao().entry(original.id))
+            assertEquals(listOf("aa"),photos.list()!!.toList())
+            assertEquals(BackupZip.photoLimit,retained.length())
+        } finally { db.close(); root.deleteRecursively() }
+    }
     @Test fun upgradeBackfillRecycleExportRestore() = runBlocking {
         val context=RuntimeEnvironment.getApplication()
         val name="synthetic-${uid()}.db"

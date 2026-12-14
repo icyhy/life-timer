@@ -59,6 +59,7 @@ fun Settings(data:Snapshot,vm:LifeViewModel,edit:(Profile)->Unit) {
                 trailingContent={TextButton(onClick={vm.write { restoreEntry(entry) }}) { Text("恢复手记") }})
         }
         ArchiveButton(data,vm)
+        SyncButton(vm.syncBinding)
         val label = if (BuildConfig.APPLICATION_ID.endsWith(".trial")) R.string.trial_name else R.string.app_name
         Text("${androidx.compose.ui.res.stringResource(label)}  ·  ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）\n当前为离线版，卸载前请先导出并核对备份。",color=Quiet)
     }
@@ -135,7 +136,7 @@ private fun WeekGrid(data:Snapshot,person:Profile,birth:LocalDate,today:LocalDat
     val first=weekStart(birth,maxOf(birth,LocalDate.of(year,1,1)))
     val last=weekStart(birth,minOf(today,LocalDate.of(year,12,31)))
     val now=LocalWallTime.current.toInstant()
-    val counts=remember(data,person.id,today) { data.history(now).filter { it.moment.involves(person.id) && it.date>=birth }
+    val counts=remember(data,person.id,birth,now) { data.history(now).filter { it.moment.involves(person.id) && it.date>=birth }
         .groupingBy { weekStart(birth,it.date) }.eachCount() }
     Field("跳至年份（${birth.year}–${today.year}）",input) { input=it.take(4) }
     ActionRow {
@@ -240,7 +241,7 @@ internal suspend fun importPhoto(context:Context,uri:Uri):String = withContext(D
     dest.name
 }
 
-internal fun copyPhoto(context:Context,uri:Uri,dest:File) {
+internal fun copyPhoto(context:Context,uri:Uri,dest:File,remaining:Long=BackupZip.albumLimit) {
     try {
         requireNotNull(context.contentResolver.openInputStream(uri)) { "照片已移动或不可读取，请重新选择" }.use { input ->
             dest.outputStream().use { output ->
@@ -250,7 +251,8 @@ internal fun copyPhoto(context:Context,uri:Uri,dest:File) {
                     val n=input.read(buffer)
                     if(n<0) break
                     total+=n
-                    require(total<=50L*1024*1024) { "请选择 50 MB 以内的照片" }
+                    require(total<=BackupZip.photoLimit) { "请选择 50 MiB 以内的照片" }
+                    require(total<=remaining) { albumLimitMessage }
                     output.write(buffer,0,n)
                 }
             }

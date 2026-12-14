@@ -8,6 +8,25 @@ import org.junit.rules.TemporaryFolder
 class EditSessionTest {
     @get:Rule val files=TemporaryFolder()
 
+    @Test fun recoversTaggedCheckpointsWithAndWithoutAlbumFields() {
+        val moment=Moment(id="event",title="original",zone="UTC",value="2020-03-04")
+        val entry=Entry("entry","event","2020-03-04","original","abcd")
+        for((name,expected) in mapOf("moment-021" to EditDraft(moment,moment.copy(title="edited")),
+            "entry-021" to EditDraft(entry,entry.copy(body="edited")),
+            "moment-025" to EditDraft(moment,moment.copy(title="edited",cover="abcd")),
+            "entry-025" to EditDraft(entry,entry.copy(body="edited",picture="",album="abcd:",deleted=true)))) {
+            val token=uid()
+            javaClass.getResourceAsStream("/checkpoints/$name.ser")!!.use { input ->
+                files.newFile(token).outputStream().use { input.copyTo(it) }
+            }
+            val session=EditSession(files.root) {}
+            session.recover(token)
+            assertEquals(expected,session.current)
+            assertTrue(session.discarding)
+            session.draft<Entry>()?.let { assertEquals(listOf(AlbumImage("abcd")),it.value.images()) }
+        }
+    }
+
     @Test fun privatePhotoSurvivesCheckpointAndIsDeletedOnReplacementOrDiscard() {
         val first=EditSession(files.root) { fail("new photos need no gallery permission") }
         val entry=Entry(momentId="demo",date="2000-01-01",body="草稿")

@@ -1,6 +1,21 @@
 package org.lifetimer.app
 
 import java.util.Base64
+import java.io.File
+
+internal const val albumLimitMessage="每条手记的照片合计不能超过 ${BackupZip.albumLimit/BackupZip.mib} MiB，请减少照片"
+
+internal fun remainingAlbumBytes(images:List<AlbumImage>,fileFor:(String)->File):Long {
+    var remaining=BackupZip.albumLimit
+    for(image in images) {
+        val file=fileFor(image.id)
+        val size=file.length()
+        require(file.isFile && size in 1..BackupZip.photoLimit) { "照片缺失或大小无效：${image.id}" }
+        require(size<=remaining) { albumLimitMessage }
+        remaining-=size
+    }
+    return remaining
+}
 
 internal data class AlbumImage(val id:String,val caption:String="") {
     init {

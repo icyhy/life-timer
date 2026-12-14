@@ -39,6 +39,8 @@ data class Moment(
     val parent: String = "", val pinned: Boolean = false,
     @ColumnInfo(defaultValue="''") val cover:String=""
 ):Serializable {
+    private companion object { private const val serialVersionUID=-2056375439699619535L }
+    private fun readResolve():Any=copy(cover=cover.orEmpty())
     fun involves(personId: String) = personId == owner || personId in others.split(',')
 }
 
@@ -48,7 +50,10 @@ data class Entry(
     val body: String, val picture: String = "",
     @ColumnInfo(defaultValue="''") val album:String="",
     @ColumnInfo(defaultValue="0") val deleted:Boolean=false
-):Serializable
+):Serializable {
+    private companion object { private const val serialVersionUID=5380367129382477025L }
+    private fun readResolve():Any=copy(album=album.orEmpty())
+}
 
 @Entity
 data class Statistic(
@@ -361,12 +366,16 @@ class LifeViewModel(app: Application): AndroidViewModel(app) {
             val staged=mutableListOf<File>()
             try {
                 val existing=draft.value.images()
+                require(draft.photo.isEmpty()) { "请先保存或撤销上次选择的照片，再继续添加" }
                 require(existing.size+uris.size<=32) { "每条手记最多 32 张照片" }
                 withContext(Dispatchers.IO) {
                     val app=getApplication<Application>()
+                    val photos=File(app.filesDir,"photos")
+                    var remaining=remainingAlbumBytes(existing) { id -> edits.stagedPhoto(id) ?: File(photos,id) }
                     for(uri in uris) {
                         val file=edits.newPhoto(); staged+=file
-                        copyPhoto(app,app.pickedDocument(uri),file)
+                        copyPhoto(app,app.pickedDocument(uri),file,remaining)
+                        remaining-=file.length()
                     }
                 }
                 val album=(existing+staged.map { AlbumImage(it.name) }).encoded()
@@ -381,7 +390,7 @@ class LifeViewModel(app: Application): AndroidViewModel(app) {
         val app=getApplication<Application>()
         val item=draft.value
         val staged=item.images().mapNotNull { image ->
-            runCatching { edits.photoFile(image.id) }.getOrNull()?.takeIf { it.isFile }?.let { image.id to it }
+            edits.stagedPhoto(image.id)?.let { image.id to it }
         }.toMap(mutableMapOf())
         val legacy=draft.photo.takeIf(String::isNotEmpty)?.let { name ->
             val file=if(name.startsWith("content://")) edits.newPhoto().also {
@@ -402,6 +411,7 @@ class LifeViewModel(app: Application): AndroidViewModel(app) {
     }
     private val db = Room.databaseBuilder(app,LifeDb::class.java,"life-timer.db").addMigrations(MIGRATION_1_2).build()
     val store = LifeStore(db)
+    internal val syncBinding=SyncBinding(app,db)
     private val receipts=app.getSharedPreferences("backup",0)
     val backupProblem=androidx.compose.runtime.mutableStateOf<String?>(null)
     val lastExport=MutableStateFlow(receipts.getLong("exportedAt",0L))
