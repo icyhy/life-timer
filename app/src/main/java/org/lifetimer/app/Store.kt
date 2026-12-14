@@ -226,8 +226,12 @@ class LifeStore(private val db: LifeDb) {
         val rows = dao.all()
         val before=Snapshot(dao.profiles(),dao.tags(),rows)
         val changes=before.profileChanges(p).associateBy { it.after.id }
-        before.copy(people=before.people.filterNot { it.id==p.id }+p,
-            events=rows.filterNot { it.id in changes }+changes.values.map { it.after }).validateActive(before)
+        val next=before.copy(people=before.people.filterNot { it.id==p.id }+p,
+            events=rows.filterNot { it.id in changes }+changes.values.map { it.after })
+        next.validateActive(before)
+        if(dob==null && !before.peopleById[p.id]?.birth.isNullOrBlank()) {
+            for(event in next.events) if(event.owner==p.id && event.kind=="年龄" && event.state!="active") next.validate(event,before)
+        }
         dao.write(p)
         changes.values.forEach { dao.write(it.after) }
         changes.values.count { it.before==null }

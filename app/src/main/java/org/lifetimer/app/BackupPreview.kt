@@ -6,6 +6,15 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.time.LocalDate
 import java.time.ZoneId
 
+internal fun checkBackupRows(people:List<Profile>,tags:List<Category>,events:List<Moment>,local:Snapshot=Snapshot(),
+                             issue:(String,String)->Unit) {
+    for(person in people) if(person.birth.isNotEmpty() && LocalDate.parse(person.birth)>LocalDate.now(ZoneId.of(person.zone))) issue(person.id,"生日晚于今天")
+    val names=local.tags.map { it.name }.toMutableSet()
+    for(tag in tags) if(!names.add(tag.name)) issue(tag.id,"不同分类同名")
+    val templates=local.events.filter { it.template.isNotEmpty() }.map { it.owner to it.template }.toMutableSet()
+    for(event in events) if(event.template.isNotEmpty() && !templates.add(event.owner to event.template)) issue(event.id,"自动节点标识重复")
+}
+
 internal data class BackupPreview(val local:Snapshot,val newIds:Set<String>,val sameIds:Set<String>,
                                   val conflictIds:Set<String>,val errors:List<String>) {
     companion object {
@@ -24,7 +33,6 @@ internal data class BackupPreview(val local:Snapshot,val newIds:Set<String>,val 
                 else -> { conflicts+=id; if(old.javaClass!=row.javaClass) issue(id,"与本地记录类型不同") }
             }
             scan.notes.filter { it.unsupported.isNotEmpty() }.forEach { issue(it.id,"Room v2 不能无损保存: ${it.unsupported.joinToString()}") }
-            for(person in scan.data.people) if(person.birth.isNotEmpty() && LocalDate.parse(person.birth)>LocalDate.now(ZoneId.of(person.zone))) issue(person.id,"生日晚于今天")
             val localPictures=local.entries.flatMap { it.images() }.map { it.id }.toSet()
             val references=scan.data.entries.flatMap { entry -> entry.images().map { it.id to entry } }
             for((id,entries) in references.groupBy({ it.first },{ it.second })) {
@@ -53,12 +61,11 @@ internal data class BackupPreview(val local:Snapshot,val newIds:Set<String>,val 
             while(queue.isNotEmpty()) for(id in dependents[queue.removeFirst()].orEmpty()) if(ambiguous.add(id)) {
                 queue.addLast(id); if(id in added) issue(id,"依赖冲突记录，不能安全关联")
             }
-            val names=local.tags.map { it.name }.toMutableSet(); val templates=local.events.filter { it.template.isNotEmpty() }.map { it.owner to it.template }.toMutableSet()
+            val addedEvents=scan.data.events.filter { it.id in added }
+            checkBackupRows(scan.data.people,scan.data.tags.filter { it.id in added },addedEvents,local,::issue)
             var pinned=local.events.any { it.pinned }
-            for(tag in scan.data.tags.filter { it.id in added }) if(!names.add(tag.name)) issue(tag.id,"不同分类同名")
-            for(event in scan.data.events.filter { it.id in added }) {
+            for(event in addedEvents) {
                 if(event.pinned && pinned) issue(event.id,"已有另一个置顶事件"); pinned=pinned || event.pinned
-                if(event.template.isNotEmpty() && !templates.add(event.owner to event.template)) issue(event.id,"自动节点标识重复")
             }
             return BackupPreview(local,added,same,conflicts,errors)
         }

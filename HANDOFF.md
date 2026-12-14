@@ -1,8 +1,12 @@
 # Life Timer 开发交接
 
-[开发日志](DEVLOG.md)列出了本地归档与公开提交的对应关系。当前源码为 v0.5.1，已在 Android 11 模拟器验收。Mate 40 Pro 当前验收至 v0.5.0。
+[开发日志](DEVLOG.md)列出了本地归档与公开提交的对应关系。当前源码为 v0.5.2。Android 11 模拟器已验证 v0.5.2 覆盖升级、冷启动、归档及目录同步，Mate 40 Pro 验收至 v0.5.0。
 
-## 当前交接 · 2026-12-14 · v0.5.1（8）本地试用版
+## 当前交接 · 2026-12-14 · v0.5.2（9）
+
+从公开提交 `56127c6` 分出。重点检查档案保存、目录合并及 ZIP 恢复的一致性。Room 保持 v2。若旧数据已出现冲突，先保留原文件与已有备份，核对提示的记录后再试。见[验收记录](VERIFICATION.md)。
+
+## 上一版交接 · 2026-12-14 · v0.5.1（8）本地试用版
 
 从 `92b198c` 分出，见[项目方案 §6.6](LifeTimer-Plan.md)与[验收记录](VERIFICATION.md)。`CalendarEngine.Target.anniversaryAt` 按当地日期判断。`AnniversaryPhotos.kt` 和 `MemorySources.kt` 负责照片授权、来源校验和变更撤销。`AnniversarySettings.kt` 提供逐张选择，`AnniversaryReader.kt` 提供重看及原文阅读。照片直接复用已有手记，未加入相框端和新传输路径。原有文字回忆只读取文字。Room 保持 v2。
 

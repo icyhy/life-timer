@@ -1,6 +1,8 @@
 package org.lifetimer.app
 
 import androidx.room.Room
+import java.io.ByteArrayOutputStream
+import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -11,12 +13,64 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
+internal suspend fun assertZipRoundTrip(source:Snapshot) {
+    val root=kotlin.io.path.createTempDirectory().toFile()
+    val dest=Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),LifeDb::class.java).allowMainThreadQueries().build()
+    try {
+        val stream=ByteArrayOutputStream(); Archive.write(source,root,stream)
+        BackupZip.read(stream.toByteArray().inputStream(),root).use { backup ->
+            val photos=File(root,"restored")
+            val preview=BackupPreview.compare(RestoreRoom.snapshot(dest.dao()),backup,photos)
+            assertEquals(emptyList<String>(),preview.errors)
+            RestoreRoom.confirm(dest,backup,preview,photos)
+            assertEquals(source,RestoreRoom.snapshot(dest.dao()))
+        }
+    } finally { dest.close(); root.deleteRecursively() }
+}
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[28])
 class StorageTest {
     private val context get()=RuntimeEnvironment.getApplication()
     private fun open()=Room.databaseBuilder(context,LifeDb::class.java,"integration.db")
         .allowMainThreadQueries().build()
+
+    @Test fun clearingBirthRefusesDeletedManualAge() = checkBirthRefusal("deleted",false)
+    @Test fun clearingBirthRefusesCancelledCorrectedAge() = checkBirthRefusal("cancelled",true)
+
+    private fun checkBirthRefusal(state:String,corrected:Boolean) = runBlocking {
+        val db=Room.inMemoryDatabaseBuilder(context,LifeDb::class.java).allowMainThreadQueries().build()
+        try {
+            val store=LifeStore(db)
+            val person=Profile(id="person",name="示例",birth="2000-01-01",zone="UTC")
+            store.saveProfile(person)
+            val event=if(corrected) db.dao().all().single { it.template=="age:18" }.copy(corrected=true)
+                else Moment(id="manual",title="手动年龄",owner=person.id,kind="年龄",value="18")
+            store.saveEvent(event); store.setState(event,state)
+            val before=RestoreRoom.snapshot(db.dao())
+            val failure=runCatching { store.saveProfile(person.copy(birth="")) }.exceptionOrNull()
+            assertTrue("Clearing birth should refuse the $state age event",failure is IllegalArgumentException)
+            assertEquals(before,RestoreRoom.snapshot(db.dao()))
+            assertZipRoundTrip(RestoreRoom.snapshot(db.dao()))
+        } finally { db.close() }
+    }
+
+    @Test fun clearingBirthPreservesDormantAutoAges() = runBlocking {
+        val db=Room.inMemoryDatabaseBuilder(context,LifeDb::class.java).allowMainThreadQueries().build()
+        try {
+            val store=LifeStore(db); val person=Profile(id="person",name="示例",birth="2000-01-01",retirementAge=60)
+            store.saveProfile(person)
+            val events=db.dao().all()
+            val deleted=events.single { it.template=="age:18" }; val cancelled=events.single { it.template=="retirement" }
+            store.setState(deleted,"deleted"); store.setState(cancelled,"cancelled")
+            store.saveProfile(person.copy(birth=""))
+            val after=RestoreRoom.snapshot(db.dao())
+            assertEquals("",after.people.single().birth)
+            assertEquals(events.map { it.id }.toSet(),after.byId.keys)
+            assertEquals(deleted.copy(state="deleted"),after.byId[deleted.id]); assertEquals(cancelled.copy(state="cancelled"),after.byId[cancelled.id])
+            assertZipRoundTrip(after)
+        } finally { db.close() }
+    }
 
     @Test fun correctedDatesAndTrashSurviveReopening() = runBlocking {
         val person=Profile(name="小林",birth="2009-05-15",relation="孩子",zone="Asia/Shanghai")

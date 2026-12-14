@@ -4,6 +4,8 @@ import androidx.room.Room
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -25,6 +27,58 @@ class DirectorySyncTest {
             writes+=path; if(writes.size==failAfter) throw IOException("模拟关闭失败")
         }
     }
+
+    private fun checkMerge(local:Snapshot,remote:Snapshot,expectedError:String,validRemote:Snapshot?=null,chooseRemote:Boolean=false):Unit = runBlocking {
+        val root=kotlin.io.path.createTempDirectory().toFile()
+        val db=Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),LifeDb::class.java).allowMainThreadQueries().build()
+        try {
+            val tree=Tree(File(root,"dir").apply { mkdir() }); val state=File(root,"state"); val photos=File(root,"photos")
+            val sync=DirectorySync(db,photos,root,state,tree)
+            fun seed(data:Snapshot) = Archive.documents(data,{ error("unexpected photo") }) { path,text ->
+                File(tree.root,path).apply { parentFile!!.mkdirs(); writeText(text) }
+            }
+            local.people.forEach { db.dao().write(it) }; local.tags.forEach { db.dao().write(it) }; local.events.forEach { db.dao().write(it) }
+            seed(remote)
+            val before=RestoreRoom.snapshot(db.dao()); val notes=tree.paths().associateWith { File(tree.root,it).readText() }
+            val failure=if(chooseRemote) {
+                val ticket=sync.preview()
+                assertTrue(ticket.plan.conflicts.isNotEmpty())
+                runCatching { sync.confirm(ticket,ticket.plan.conflicts.associate { it.key to Side.REMOTE }) }.exceptionOrNull()
+            } else runCatching { sync.preview() }.exceptionOrNull()
+            assertTrue("Expected $expectedError; got $failure",failure is IllegalArgumentException && failure.message.orEmpty().contains(expectedError))
+            assertEquals(before,RestoreRoom.snapshot(db.dao())); assertTrue(tree.writes.isEmpty()); assertFalse(state.exists()); assertFalse(photos.exists())
+            assertEquals(notes,tree.paths().associateWith { File(tree.root,it).readText() })
+            assertZipRoundTrip(RestoreRoom.snapshot(db.dao()))
+            if(validRemote!=null) {
+                seed(validRemote); sync.confirm(sync.preview(),emptyMap())
+                val after=RestoreRoom.snapshot(db.dao())
+                assertEquals((local.people+validRemote.people).associateBy { it.id },after.peopleById)
+                assertEquals((local.events+validRemote.events).associateBy { it.id },after.byId)
+                assertZipRoundTrip(after)
+            }
+        } finally { db.close(); root.deleteRecursively() }
+    }
+
+    @Test fun birthdayUsesProfileZoneAndAcceptsToday() {
+        val west=ZoneId.of("-12:00"); val east=ZoneId.of("+14:00")
+        val person=Profile(id="person",name="示例",zone=west.id,birth=LocalDate.now(west).plusDays(1).toString())
+        checkMerge(Snapshot(tags=listOf(Category("local","本地",0))),Snapshot(people=listOf(person)),"生日",
+            Snapshot(people=listOf(person.copy(zone=east.id,birth=LocalDate.now(east).toString()))))
+    }
+
+    @Test fun duplicateCategoryNameAfterConflictChoiceIsRefused() {
+        val existing=Category("first","分类",0); val edited=Category("second","另一分类",1)
+        checkMerge(Snapshot(tags=listOf(existing,edited)),Snapshot(tags=listOf(edited.copy(name=existing.name))),"不同分类同名",chooseRemote=true)
+    }
+
+    @Test fun duplicateOwnerTemplateIsRefusedButDifferentOwnersAreValid() {
+        val first=Profile(id="first",name="甲",birth="2000-01-01",zone="UTC"); val second=first.copy(id="second",name="乙")
+        val event=Moment(id="one",owner=first.id,title="出生",template="birth",value=first.birth,zone="UTC")
+        val incoming=event.copy(id="two",state="deleted")
+        checkMerge(Snapshot(people=listOf(first,second),events=listOf(event)),Snapshot(events=listOf(incoming)),"自动节点标识重复",
+            Snapshot(events=listOf(incoming.copy(owner=second.id))))
+    }
+
     @Test fun photoBeforeReferenceResumeRenameMergeThenFreshRoomImport()=runBlocking {
         val context=RuntimeEnvironment.getApplication(); val root=kotlin.io.path.createTempDirectory().toFile()
         val tree=Tree(File(root,"目录").apply { mkdir() }); val photos=File(root,"photos").apply { mkdir() }

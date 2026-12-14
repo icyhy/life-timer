@@ -104,6 +104,7 @@ internal class DirectorySync(private val db:LifeDb,private val photos:File,priva
     }
     private fun validate(data:MarkdownScan,hashes:Notes,scratch:File) {
         data.data.validateActive()
+        checkBackupRows(data.data.people,data.data.tags,data.data.events) { id,message -> throw IllegalArgumentException("$id: $message") }
         val pins=data.data.events.filter { it.pinned }
         require(pins.size<=1) { "多个事件置顶，请先处理：${pins.joinToString { it.id }}" }
         for((path,hash) in hashes) {
