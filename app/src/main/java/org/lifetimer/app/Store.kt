@@ -36,7 +36,8 @@ data class Moment(
     val category: String = "", val owner: String = "", val others: String = "",
     val anchor: String = "", val note: String = "", val template: String = "",
     val corrected: Boolean = false, val state: String = "active",
-    val parent: String = "", val pinned: Boolean = false
+    val parent: String = "", val pinned: Boolean = false,
+    @ColumnInfo(defaultValue="''") val cover:String=""
 ):Serializable {
     fun involves(personId: String) = personId == owner || personId in others.split(',')
 }
@@ -44,7 +45,9 @@ data class Moment(
 @Entity
 data class Entry(
     @PrimaryKey val id: String = uid(), val momentId: String, val date: String,
-    val body: String, val picture: String = ""
+    val body: String, val picture: String = "",
+    @ColumnInfo(defaultValue="''") val album:String="",
+    @ColumnInfo(defaultValue="0") val deleted:Boolean=false
 ):Serializable
 
 @Entity
@@ -88,7 +91,8 @@ interface LifeDao {
     @Upsert suspend fun write(value: Moment)
     @Upsert suspend fun write(value: Category)
     @Upsert suspend fun write(value: Entry)
-    @Delete suspend fun remove(value: Entry)
+    @Query("UPDATE Entry SET deleted=:deleted WHERE id=:id") suspend fun markEntry(id:String,deleted:Boolean)
+    @Query("SELECT * FROM Entry WHERE id=:id") suspend fun entry(id:String):Entry?
     @Delete suspend fun remove(value: Category)
     @Query("UPDATE Moment SET category='' WHERE category=:id") suspend fun detach(id: String)
     @Query("UPDATE Moment SET pinned=0 WHERE pinned=1") suspend fun unpin()
@@ -97,7 +101,15 @@ interface LifeDao {
     @Query("SELECT * FROM Statistic ORDER BY rowid") suspend fun backupStatistics(): List<Statistic>
 }
 
-@Database(entities=[Moment::class,Profile::class,Category::class,Entry::class,Statistic::class], version=1)
+val MIGRATION_1_2=object:androidx.room.migration.Migration(1,2) {
+    override fun migrate(db:androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE Moment ADD COLUMN cover TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE Entry ADD COLUMN album TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE Entry ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+@Database(entities=[Moment::class,Profile::class,Category::class,Entry::class,Statistic::class], version=2)
 abstract class LifeDb: RoomDatabase() {
     abstract fun dao(): LifeDao
 }
@@ -265,8 +277,54 @@ class LifeStore(private val db: LifeDb) {
     }
     suspend fun statistic(item: Statistic) = dao.write(item)
     suspend fun removeStatistic(item: Statistic) = dao.remove(item)
-    suspend fun record(item: Entry) = dao.write(item)
-    suspend fun removeEntry(item: Entry) = dao.remove(item)
+    suspend fun record(item:Entry):Unit = db.withTransaction {
+        val event=dao.all().single { it.id==item.momentId }
+        val previous=dao.entry(item.id)
+        require(!item.deleted && previous?.deleted!=true && (previous==null || previous.momentId==event.id)) { "请先恢复手记" }
+        require(event.state=="active" || previous!=null) { "请先恢复事件" }
+        require(LocalDate.parse(item.date).year in 1..9999) { "手记日期无效" }
+        val images=item.images()
+        require(item.body.isNotBlank() || images.isNotEmpty()) { "请填写文字或添加照片" }
+        dao.write(item)
+        if(event.cover.isNotEmpty() && previous?.images()?.any { it.id==event.cover }==true &&
+            dao.backupEntries().none { it.momentId==event.id && it.images().any { photo -> photo.id==event.cover } }) dao.write(event.copy(cover=""))
+    }
+    suspend fun removeEntry(item:Entry)=dao.markEntry(item.id,true)
+    suspend fun restoreEntry(item:Entry)=dao.markEntry(item.id,false)
+    suspend fun setCover(momentId:String,id:String)=db.withTransaction {
+        val event=dao.all().single { it.id==momentId && it.state=="active" }
+        require(id.isEmpty() || dao.backupEntries().any { !it.deleted && it.momentId==momentId && it.images().any { photo -> photo.id==id } }) { "请选择本事件相册中的照片" }
+        dao.write(event.copy(cover=id))
+    }
+
+    suspend fun recycleEvent(id:String,withChildren:Boolean):Unit=db.withTransaction {
+        val before=RestoreRoom.snapshot(dao)
+        require(before.byId[id]?.state=="active") { "事件已移除" }
+        val affected=mutableSetOf(id)
+        if(withChildren) {
+            val children=before.events.filter { it.state=="active" }.groupBy { it.parent }
+            val pending=ArrayDeque<String>(); pending.add(id)
+            while(pending.isNotEmpty()) for(child in children[pending.removeFirst()].orEmpty()) {
+                if(affected.add(child.id)) pending.addLast(child.id)
+            }
+        }
+        val updated=before.events.map { event -> when {
+            event.id in affected -> event.copy(state="deleted",pinned=false)
+            event.state!="active" -> event
+            event.kind=="相对" && event.anchor in affected -> {
+                require(event.parent in affected) { "「${event.title}」仍以此事件为参照，请先调整该事件再回收" }
+                val target=before.target(event)
+                event.copy(kind=if(target.first==target.last) "日期" else "区间",value=target.first.toString(),
+                    extra=if(target.first==target.last) "" else target.last.toString(),estimated=target.estimate,zone=target.zone.id,
+                    parent=event.parent.takeUnless { it in affected }.orEmpty(),anchor="",corrected=true)
+            }
+            event.parent in affected -> event.copy(parent="")
+            else -> event
+        } }
+        before.copy(events=updated).validateActive(before)
+        for(event in updated) if(event!=before.byId[event.id]) dao.write(event)
+        if(withChildren) before.entries.filter { it.momentId in affected }.forEach { dao.markEntry(it.id,true) }
+    }
 }
 
 class LifeViewModel(app: Application): AndroidViewModel(app) {
@@ -297,6 +355,43 @@ class LifeViewModel(app: Application): AndroidViewModel(app) {
             finally { staged?.delete() }
         }
     }
+    fun appendPhotos(draft:EditDraft<Entry>,uris:List<Uri>) {
+        if(uris.isEmpty() || edits.current?.original!=draft.original || !edits.beginSave()) return
+        viewModelScope.launch {
+            val staged=mutableListOf<File>()
+            try {
+                val existing=draft.value.images()
+                require(existing.size+uris.size<=32) { "每条手记最多 32 张照片" }
+                withContext(Dispatchers.IO) {
+                    val app=getApplication<Application>()
+                    for(uri in uris) {
+                        val file=edits.newPhoto(); staged+=file
+                        copyPhoto(app,app.pickedDocument(uri),file)
+                    }
+                }
+                val album=(existing+staged.map { AlbumImage(it.name) }).encoded()
+                edits.failed(""); edits.update(draft) { it.copy(value=it.value.copy(picture="",album=album)) }; staged.clear()
+            } catch(ex:CancellationException) { throw ex }
+            catch(ex:Exception) { edits.failed("未添加照片：${ex.message}，请重选") }
+            finally { staged.forEach { it.delete() } }
+        }
+    }
+
+    fun saveJournal(draft:EditDraft<Entry>)=submit {
+        val app=getApplication<Application>()
+        val item=draft.value
+        val staged=item.images().mapNotNull { image ->
+            runCatching { edits.photoFile(image.id) }.getOrNull()?.takeIf { it.isFile }?.let { image.id to it }
+        }.toMap(mutableMapOf())
+        val legacy=draft.photo.takeIf(String::isNotEmpty)?.let { name ->
+            val file=if(name.startsWith("content://")) edits.newPhoto().also {
+                withContext(Dispatchers.IO) { copyPhoto(app,app.pickedDocument(Uri.parse(name)),it) }
+            } else edits.photoFile(name)
+            staged[file.name]=file; file.name
+        }
+        val next=if(legacy==null) item else item.copy(picture="",album=(item.images().filterNot { it.id==item.picture }+AlbumImage(legacy)).encoded())
+        RestoreRoom.record(this@LifeViewModel.db,File(app.filesDir,"photos"),staged,next)
+    }
     fun submit(action:suspend LifeStore.()->Unit) {
         if(!edits.beginSave()) return
         viewModelScope.launch {
@@ -305,7 +400,7 @@ class LifeViewModel(app: Application): AndroidViewModel(app) {
             catch(e:Exception) { edits.failed(e.localizedMessage ?: "保存失败，请重试") }
         }
     }
-    private val db = Room.databaseBuilder(app,LifeDb::class.java,"life-timer.db").build()
+    private val db = Room.databaseBuilder(app,LifeDb::class.java,"life-timer.db").addMigrations(MIGRATION_1_2).build()
     val store = LifeStore(db)
     private val receipts=app.getSharedPreferences("backup",0)
     val backupProblem=androidx.compose.runtime.mutableStateOf<String?>(null)

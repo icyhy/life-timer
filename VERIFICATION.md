@@ -1,4 +1,18 @@
-# 人生计时器 0.2.1 · 离线验证记录
+# 人生计时器 0.2.5 · 离线验证记录
+
+主机构建通过，常规 43 项，含 Robolectric 共 56 项通过。两种 APK 均通过签名、对齐、包名及版本检查。
+
+2026-12-14，versionCode 4。**源码阶段：未编译 APK，未验证设备或覆盖安装。** 只使用仓库文件、合成数据和本机离线工具。
+
+| 检查 | 本次结果 |
+|---|---|
+| `python3 tests/m2_contract.py` | 7 项通过。其中 2 项在内存 SQLite 执行生产 SQL：从仓库 v1 schema 升级保留旧图、正文和已删除事件；回收/恢复只改选中手记的删除标志。其余 5 项是源码连接契约，不是 Kotlin、Room 或界面运行测试。 |
+| 先红后绿 | 分别复现缺少迁移列、单图备份链未接多图、缺少软删除更新、周历未连接可恢复的足迹页面、树外引用缺少阻断、缺图草稿可保存、相册没有 Markdown 图片链接；各次实现后重跑。 |
+| `./gradlew --offline :app:testDebugUnitTest` | Wrapper 创建 `gradle-8.9-bin.zip.lck` 时收到 `Operation not permitted`，未进入编译或测试。 |
+| `./gradlew --offline -PsimulateAndroid :app:testDebugUnitTest` | 在普通任务之后单独执行；相同锁权限错误。未改缓存位置、未联网、未尝试其他编译器。 |
+| 待宿主机执行 | `HistoryTest`（跨年周、闰日周年、组合筛选）、`AlbumArchiveTest`（有序链接、多图字节、回收及缺图）、`M2RestoreTest`（合成 Room 迁移、回填、双路径回收、备份恢复）及全部原有测试。KSP schema、Compose 编译/交互、文件选择器和实际安装均未在本阶段验证。 |
+
+## 历史：0.2.1 离线验证记录
 
 主机复验：常规 39 项、含 Robolectric 共 51 项通过，无跳过。Lint 无错误，保留 ExifInterface、DataExtractionRules 警告。标准与试用包通过签名、包名、版本、压缩完整性和对齐检查。旧库超长链允许逐步缩短。导出先写私有临时文件并回读校验。尚待设备验收。以下为编码阶段记录。
 

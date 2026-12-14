@@ -1,6 +1,16 @@
 # Life Timer 开发交接
 
-## 当前交接 · v0.2.1（versionCode 3）
+## 当前交接 · v0.2.5（versionCode 4）
+
+2026-12-14，基于 `abf0dca`。本阶段仅交付工作区源码，未写 Git，未接触签名、SDK 路径或设备。**不能以 0.2.1 的验证报告认定本版通过。**
+
+- `History.kt` 统一出生周起点、周年年龄和足迹筛选；`Pages.kt` 实现周格、按月足迹、详情相册与手记编辑。`MainActivity.kt` 分开保存周历、常规足迹、周筛选足迹的位置。闰日生日在平年按 2 月 28 日计周年，与默认年龄节点一致。
+- `Store.kt` 注册 `MIGRATION_1_2`，只给原表追加 `Moment.cover`、`Entry.album`、`Entry.deleted`。不改数据库名、旧图名或 v1 schema；不使用破坏性重建。回收、解除上级、固定相对日期在同一事务中完成；不会删除关联媒体。用户已单独回收的手记不会因恢复事件而被误恢复。
+- `Album.kt` 提供顺序与图注编解码；新选原图先留在私有草稿目录，确认后通过 `RestoreRoom.record` 安装，失败可重试。旧 `picture` 不必复制或重命名。缩略图只在缓存，不能作为恢复源。ZIP 版本及读写规则见 [备份说明](BACKUP_FORMAT.md)。
+- 宿主机先运行 `python3 tests/m2_contract.py`，再**依次**运行 `./gradlew --offline :app:testDebugUnitTest`、`./gradlew --offline -PsimulateAndroid :app:testDebugUnitTest`，每次单独留报告。使用已有离线 Robolectric 镜像。让 KSP 生成并核对 `app/schemas/org.lifetimer.app.LifeDb/2.json`，核实 `1.json` 未变；本阶段未冒充 KSP 生成 schema。
+- 优先复核 `M2RestoreTest`（真实 v1 DDL 的合成库 → Room → 回收 → ZIP → 新库 → 恢复）以及窄屏/大字体下的周历返回、多选照片、缺图重试和编辑器重建。不使用真实记录做写入验收；不接入同步。
+
+## 历史交接 · v0.2.1（versionCode 3）
 
 2026-12-14。从 `266c943` 的 v0.2.0 试用版源码继续，在原工作区修改，未写 Git。Room v1、数据库名、标准包和 `.trial` 后缀不变，未接触签名或 SDK 配置。交付的是源码，不是已验收的安装包。
 

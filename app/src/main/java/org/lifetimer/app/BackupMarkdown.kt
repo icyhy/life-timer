@@ -4,7 +4,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 data class BackupNote(val path:String, val id:String, val type:String, val raw:String,
-                      val fields:Map<String,String>, val body:String, val unsupported:Set<String>)
+                      val fields:Map<String,String>, val body:String, val unsupported:Set<String>,val attachments:List<String> = emptyList())
 data class MarkdownScan(val notes:List<BackupNote>, val ignored:List<String>, val errors:List<String>, val data:Snapshot)
 
 object BackupMarkdown {
@@ -89,6 +89,7 @@ object BackupMarkdown {
             seen.put(id,path)?.let { other-> errors+="$other: 重复 ID $id ($path)"; errors+="$path: 重复 ID $id ($other)" }
             val title=field("title"); require(title.isNotBlank()) { "标题为空" }
             var unusedBody=false
+            var attachments=emptyList<String>()
             when(type) {
                 "person" -> {
                     val profile=Profile(id,title,field("relation","我"),field("birth",""),field("gender","未填写"),
@@ -111,24 +112,34 @@ object BackupMarkdown {
                     events+=Moment(id,title,kinds[field("precision")] ?: error("未知时间精度"),field("date"),field("extra",""),
                         field("zone","UTC"),certainty=="estimated",field("unit","天"),field("progress_start",""),field("category",""),
                         owner,persons.filter { it!=owner }.joinToString(","),field("anchor",""),body,template,corrected,state,
-                        field("parent",""),field("pinned","false").toBooleanStrict())
+                        field("parent",""),field("pinned","false").toBooleanStrict(),field("cover",""))
                 }
                 "entry" -> {
                     val date=field("date"); require(LocalDate.parse(date).year in 1..9999)
                     val link=attachment(body); val pic=field("picture",link.orEmpty())
                     require(pic.isEmpty() || pic==link) { "照片链接不匹配" }
                     require("lt_picture" in fields || link!=null || !body.substringAfterLast('\n').startsWith("![](../附件/")) { "旧版照片链接无效" }
-                    entries+=Entry(id,field("event"),date,if(pic.isEmpty()) body else body.removeRange(imageLink.find(body)!!.range),pic.substringBeforeLast('.'))
+                    val entry=Entry(id,field("event"),date,if(pic.isEmpty()) body else body.removeRange(imageLink.find(body)!!.range),pic.substringBeforeLast('.'),
+                        field("album",""),field("deleted","false").toBooleanStrict())
+                    val images=entry.images()
+                    val files=field("album_files","").let { if(it.isEmpty()) emptyList() else it.split(',') }
+                    require(files.all { it.substringAfterLast('.') in listOf("jpg","png","gif","webp","avif","heic","bin") } &&
+                        files.map { it.substringBeforeLast('.') } == (if(entry.album.isEmpty()) emptyList() else images.map { it.id })) { "相册附件顺序或标识不匹配" }
+                    val suffix=albumLinks(files).replace("\n",eol); require(entry.body.endsWith(suffix)) { "相册链接不匹配" }
+                    attachments=if(pic.isEmpty()) files else listOf(pic)
+                    entries+=entry.copy(body=entry.body.removeSuffix(suffix))
                     unusedBody=title!=date
                 }
                 "statistic" -> stats+=Statistic(id,field("person"),title,field("unit","天"),body,field("variables",""),field("event",""))
                 else -> error("未知 lt_type: $type")
             }
-            notes+=BackupNote(path,id,type,raw,fields,body,(fields.keys-used)+if(unusedBody) setOf("正文或标题") else emptySet())
+            notes+=BackupNote(path,id,type,raw,fields,body,(fields.keys-used)+if(unusedBody) setOf("正文或标题") else emptySet(),attachments)
         } catch(ex:Exception) { errors+="$path: ${ex.message ?: "属性无效"}" }
         val data=Snapshot(profiles,tags,events,entries,stats)
+        val media=entries.groupBy { it.momentId }.mapValues { (_,rows) -> rows.flatMap { it.images() }.map { it.id }.toSet() }
         fun check(id:String,action:()->Unit) { try { action() } catch(ex:Exception) { errors+="${seen[id]}: ${ex.message ?: "关联无效"}" } }
         for(moment in events) check(moment.id) {
+            require(moment.cover.isEmpty() || moment.cover in media[moment.id].orEmpty()) { "封面不属于此事件" }
             ZoneId.of(moment.zone); data.validate(moment)
             if(moment.kind=="时刻") require(moment.extra in listOf("","第一次","第二次")) { "重复时刻的选择无效" }
             if(moment.kind=="年龄") require(moment.extra in listOf("","2 月 28 日","3 月 1 日")) { "闰日约定无效" }

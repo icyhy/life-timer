@@ -23,10 +23,11 @@ internal data class BackupPreview(val local:Snapshot,val newIds:Set<String>,val 
                 row -> same+=id
                 else -> { conflicts+=id; if(old.javaClass!=row.javaClass) issue(id,"与本地记录类型不同") }
             }
-            scan.notes.filter { it.unsupported.isNotEmpty() }.forEach { issue(it.id,"Room v1 不能无损保存: ${it.unsupported.joinToString()}") }
+            scan.notes.filter { it.unsupported.isNotEmpty() }.forEach { issue(it.id,"Room v2 不能无损保存: ${it.unsupported.joinToString()}") }
             for(person in scan.data.people) if(person.birth.isNotEmpty() && LocalDate.parse(person.birth)>LocalDate.now(ZoneId.of(person.zone))) issue(person.id,"生日晚于今天")
-            val localPictures=local.entries.map { it.picture }.toSet()
-            for((id,entries) in scan.data.entries.filter { it.picture.isNotEmpty() }.groupBy { it.picture }) {
+            val localPictures=local.entries.flatMap { it.images() }.map { it.id }.toSet()
+            val references=scan.data.entries.flatMap { entry -> entry.images().map { it.id to entry } }
+            for((id,entries) in references.groupBy({ it.first },{ it.second })) {
                 val photo=backup.photos[id] ?: continue
                 try {
                     val dest=File(dir,id); require(!Files.isSymbolicLink(dir.toPath()) && !Files.isSymbolicLink(dest.toPath())) { "照片路径为符号链接" }
@@ -40,7 +41,8 @@ internal data class BackupPreview(val local:Snapshot,val newIds:Set<String>,val 
                 } catch(ex:Exception) { issue(entries.first().id,ex.message ?: "无法检查照片") }
             }
             fun refs(row:Any):List<String> = when(row) {
-                is Moment -> row.others.split(',')+listOf(row.owner,row.category,row.anchor,row.parent)
+                is Moment -> row.others.split(',')+listOf(row.owner,row.category,row.anchor,row.parent)+
+                    references.filter { it.first==row.cover && it.second.momentId==row.id }.map { it.second.id }
                 is Entry -> listOf(row.momentId)
                 is Statistic -> listOf(row.personId,row.eventId)
                 else -> emptyList()

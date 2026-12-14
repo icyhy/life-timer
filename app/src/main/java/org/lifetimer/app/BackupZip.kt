@@ -14,7 +14,7 @@ internal class ReadBackup(val scan:MarkdownScan,val photos:Map<String,BackupPhot
 
 internal object BackupZip {
     const val manifest="人生计时器/SHA256SUMS"
-    const val marker="LifeTimer-backup-sha256-v1"
+    const val marker="LifeTimer-backup-sha256-v2"
     const val mib=1024*1024
     const val fileLimit=2048
     const val totalLimit=128L*mib
@@ -100,13 +100,15 @@ internal object BackupZip {
                     if(path==manifest) expected=text else { hashes[path]=hex(hash); files[path]=text }
                 }
             } }
-            require(comment!=marker || expected!=null) { "缺少 SHA-256 清单" }
+            require(comment !in listOf(marker,"LifeTimer-backup-sha256-v1") || expected!=null) { "缺少 SHA-256 清单" }
             require(expected==null || expected==sums(hashes)) { "SHA-256 清单与内容不符" }
             archive.delete(); val scan=BackupMarkdown.scan(files); val errors=scan.errors.toMutableList(); val used=mutableSetOf<String>()
             val notes=scan.notes.associateBy { it.id }
-            for(entry in scan.data.entries.filter { it.picture.isNotEmpty() }) {
-                val note=notes.getValue(entry.id); val path="人生计时器/附件/${BackupMarkdown.attachment(note.body)}"
-                if(path !in hashes) errors+="${note.path}: 缺少附件 $path" else used+=entry.picture
+            for(entry in scan.data.entries) {
+                val note=notes.getValue(entry.id)
+                for((image,name) in entry.images().zip(note.attachments)) {
+                    if("人生计时器/附件/$name" !in hashes) errors+="${note.path}: 缺少附件 $name" else used+=image.id
+                }
             }
             for(id in photos.keys-used) errors+="附件/$id: 未被手记引用"
             return ReadBackup(scan.copy(errors=errors),photos,expected!=null,scratch)

@@ -48,10 +48,15 @@ fun Settings(data:Snapshot,vm:LifeViewModel,edit:(Profile)->Unit) {
         TextButton(onClick={tag=Category(uid(),"",(data.tags.maxOfOrNull { it.rank }?:0)+1)}) { Text("＋ 添加分类") }
         val removed=data.events.filter { it.state=="deleted" || it.state=="cancelled" }
         HorizontalDivider()
-        Text("已取消和回收站  ·  ${removed.size}",fontSize=19.sp)
+        Text("已取消和回收站  ·  ${removed.size} 个事件，${data.entries.count { it.deleted }} 条手记",fontSize=19.sp)
         removed.forEach { m ->
             ListItem(headlineContent={Text(m.title)},supportingContent={Text(if(m.state=="deleted") "已移除" else "已取消")},
                 trailingContent={TextButton(onClick={vm.write { setState(m,"active") }}) { Text("恢复") }})
+        }
+        data.entries.filter { it.deleted }.forEach { entry ->
+            ListItem(headlineContent={Text("${entry.date} · ${data.byId[entry.momentId]?.title.orEmpty()}")},
+                supportingContent={Text(entry.body.ifEmpty { "${entry.images().size} 张照片" },maxLines=2)},
+                trailingContent={TextButton(onClick={vm.write { restoreEntry(entry) }}) { Text("恢复手记") }})
         }
         ArchiveButton(data,vm)
         val label = if (BuildConfig.APPLICATION_ID.endsWith(".trial")) R.string.trial_name else R.string.app_name
@@ -76,7 +81,7 @@ fun Settings(data:Snapshot,vm:LifeViewModel,edit:(Profile)->Unit) {
 }
 
 @Composable
-fun Weeks(data:Snapshot,vm:LifeViewModel,add:()->Unit) {
+fun Weeks(data:Snapshot,vm:LifeViewModel,visit:(String,LocalDate)->Unit,add:()->Unit) {
     val people=data.people.filter { it.birth.isNotBlank() }
     var selected by rememberSaveable { mutableStateOf("") }
     val owner=vm.edits.draft<Statistic>()?.original?.personId ?: selected
@@ -93,6 +98,10 @@ fun Weeks(data:Snapshot,vm:LifeViewModel,add:()->Unit) {
             val weeks=(days/7).toInt()
             Text("${weeks} 周 ${days%7} 天",fontSize=38.sp,fontFamily=FontFamily.Serif)
             Text("从 $from 到今天，已走过 $days 天。",color=Quiet)
+            key(person.id) { WeekGrid(data,person,from,to,visit) }
+            var overview by rememberSaveable { mutableStateOf(false) }
+            TextButton(onClick={overview=!overview}) { Text(if(overview) "收起总览" else "查看一生总览") }
+            if(overview) {
             val rows=weeks/52+1
             Text("每格 7 天，每行 52 周，橙色为本周。",color=Quiet)
             val firstRow=maxOf(0,rows-110)
@@ -104,6 +113,7 @@ fun Weeks(data:Snapshot,vm:LifeViewModel,add:()->Unit) {
                     drawRoundRect(if(i==weeks) Ember else Quiet,Offset(step*x,step*y),
                         Size(step*.76f,step*.76f),CornerRadius(step*.14f))
                 }
+            }
             }
             val yearStart=to.withDayOfYear(1)
             val completed=ChronoUnit.DAYS.between(yearStart,to).toFloat()/to.lengthOfYear()
@@ -117,29 +127,99 @@ fun Weeks(data:Snapshot,vm:LifeViewModel,add:()->Unit) {
 }
 
 @Composable
-fun Timeline(events:List<Dated>,data:Snapshot,select:(Moment)->Unit) {
-    var person by remember { mutableStateOf("") }
-    val visible=events.filter { person.isBlank() || it.moment.involves(person) }
-    val related=visible.associateBy { it.moment.id }
-    val history=visible.filter { it.phase==CalendarEngine.Phase.PAST || it.phase==CalendarEngine.Phase.TODAY }
-        .map { Triple(it.target.first,it.moment,it.moment.note) }
-    val journal=data.entries.mapNotNull { e -> related[e.momentId]?.let { Triple(LocalDate.parse(e.date),it.moment,e.body) } }
-    val rows=(history+journal).sortedByDescending { it.first }
-    Column(Modifier.fillMaxSize().padding(horizontal=20.dp)) {
-        Header("足迹")
-        Pick("人物",listOf("" to "全部")+data.people.map { it.id to it.name },person) { person=it }
-        LazyColumn {
-            if(rows.isEmpty()) item { Text("写下第一条手记，或添加一个过去的日子。",Modifier.padding(vertical=30.dp),color=Quiet) }
-            items(rows) { (date,event,body) ->
-                Column(Modifier.fillMaxWidth().clickable { select(event) }.padding(vertical=17.dp),
-                    verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                    Text("●    "+date.toString().replace('-','.'),color=Ember,fontSize=13.sp)
-                    Text(event.title,fontSize=21.sp,fontFamily=FontFamily.Serif)
-                    if(body.isNotEmpty()) Text(body,color=Quiet,maxLines=4)
-                }
-                HorizontalDivider()
+private fun WeekGrid(data:Snapshot,person:Profile,birth:LocalDate,today:LocalDate,visit:(String,LocalDate)->Unit) {
+    var year by rememberSaveable { mutableIntStateOf(today.year) }
+    var input by rememberSaveable(year) { mutableStateOf(year.toString()) }
+    var columns by rememberSaveable { mutableIntStateOf(7) }
+    var position by rememberSaveable { mutableStateOf(weekStart(birth,today).toString()) }
+    val first=weekStart(birth,maxOf(birth,LocalDate.of(year,1,1)))
+    val last=weekStart(birth,minOf(today,LocalDate.of(year,12,31)))
+    val now=LocalWallTime.current.toInstant()
+    val counts=remember(data,person.id,today) { data.history(now).filter { it.moment.involves(person.id) && it.date>=birth }
+        .groupingBy { weekStart(birth,it.date) }.eachCount() }
+    Field("跳至年份（${birth.year}–${today.year}）",input) { input=it.take(4) }
+    ActionRow {
+        TextButton(enabled=year>birth.year,onClick={year--}) { Text("上一年") }
+        TextButton(enabled=(input.toIntOrNull() ?: 0) in birth.year..today.year,onClick={year=input.toInt()}) { Text("跳转") }
+        TextButton(enabled=year<today.year,onClick={year++}) { Text("下一年") }
+    }
+    Choices("格子大小 · $year 年",listOf("小","中","大"),when(columns){10->"小";7->"中";else->"大"}) {
+        columns=when(it){"小"->10;"中"->7;else->4}
+    }
+    Text("按出生日起每七天一格；● 表示有记录，点格查看这一周。",color=Quiet)
+    val dates=generateSequence(first) { it.plusWeeks(1) }.takeWhile { it<=last }.toList()
+    for(row in dates.chunked(columns)) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(2.dp)) {
+        for(date in row) {
+            val count=counts[date] ?: 0
+            Box(Modifier.weight(1f).heightIn(min=42.dp).background(if(date.toString()==position) Ember else Mist)
+                .clickable(onClickLabel="$date 至 ${date.plusDays(6)}，$count 条记录") { position=date.toString();visit(person.id,date) }
+                .padding(2.dp),contentAlignment=Alignment.Center) {
+                Text("${ChronoUnit.WEEKS.between(birth,date)+1}"+(if(count>0) "●" else ""),fontSize=11.sp)
             }
         }
+        repeat(columns-row.size) { Spacer(Modifier.weight(1f)) }
+    }
+    Text("定位：$position 至 ${LocalDate.parse(position).plusDays(6)}",color=Quiet)
+}
+
+@Composable
+fun Timeline(data:Snapshot,vm:LifeViewModel,initialPerson:String,week:String,close:(()->Unit)?,select:(Moment)->Unit) {
+    var person by rememberSaveable { mutableStateOf(initialPerson) }
+    var category by rememberSaveable { mutableStateOf("") }; var year by rememberSaveable { mutableStateOf("") }
+    var start by rememberSaveable { mutableStateOf(week) }; var end by rememberSaveable { mutableStateOf(if(week.isEmpty()) "" else LocalDate.parse(week).plusDays(6).toString()) }
+    var text by rememberSaveable { mutableStateOf("") }; var expanded by rememberSaveable { mutableStateOf(false) }
+    var filling by rememberSaveable { mutableStateOf(false) }
+    val filter=HistoryFilter(person,category,year,start,end,text)
+    val now=LocalWallTime.current
+    val history=remember(data,now.toInstant().epochSecond/60) { data.history(now.toInstant()) }
+    val rows=remember(history,filter) { history.filter(filter::matches).groupBy { YearMonth.from(it.date) } }
+    Column(Modifier.fillMaxSize().padding(horizontal=20.dp)) {
+        Header(if(week.isEmpty()) "足迹" else "这周的足迹",close)
+        LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            item {
+                Text(listOf(data.peopleById[person]?.name,data.tagsById[category]?.name,year,start,end,text).filterNotNull().filter(String::isNotBlank).joinToString(" · ").ifEmpty { "全部记录" })
+                ActionRow {
+                    TextButton(onClick={expanded=!expanded}) { Text(if(expanded) "收起筛选" else "筛选") }
+                    TextButton(onClick={filling=true}) { Text("＋ 补写手记") }
+                }
+                if(expanded) {
+                    Pick("人物",listOf("" to "全部")+data.people.map { it.id to it.name },person) { person=it }
+                    Pick("分类",listOf("" to "全部")+data.tags.map { it.id to it.name },category) { category=it }
+                    Field("年份（可留空）",year) { year=it }; DateField("从",start) { start=it }; DateField("至",end) { end=it }
+                    Field("标题、正文或照片说明",text) { text=it }
+                    TextButton(onClick={person="";category="";year="";start="";end="";text=""}) { Text("清除筛选") }
+                }
+                if(!filter.valid) Text("请检查年份和起止日期",color=Ember)
+            }
+            if(rows.isEmpty()) item { Text("此范围还没有足迹。",color=Quiet) }
+            rows.forEach { (month,records) ->
+                item(key="month:$month") { Text(month.toString(),fontSize=20.sp,color=Ember) }
+                items(records,key={if(it.entry!=null) "entry:${it.entry.id}" else "moment:${it.moment.id}"}) { row ->
+                    val event=row.moment; val entry=row.entry
+                    Column(Modifier.fillMaxWidth().clickable {
+                        if(event.state=="active") select(event) else if(entry!=null) vm.edits.open(entry)
+                    }.padding(vertical=8.dp)) {
+                        val subject=data.peopleById[person.ifEmpty { event.owner }]
+                        val age=subject?.birth?.takeIf(String::isNotEmpty)?.let { ageOn(LocalDate.parse(it),row.date) }
+                        Text("${row.date}"+if(age!=null) " · ${subject?.name} $age 岁" else "",color=Quiet)
+                        Text(event.title,fontSize=21.sp); Text(entry?.body ?: event.note,maxLines=4)
+                        entry?.images()?.firstOrNull()?.let { Photo(it.id,it.caption) }
+                    }; HorizontalDivider()
+                }
+            }
+        }
+    }
+    if(filling) {
+        val options=data.events.filter { it.state=="active" && (person.isEmpty() || it.involves(person)) && (category.isEmpty() || it.category==category) }
+        var event by rememberSaveable { mutableStateOf(options.firstOrNull()?.id.orEmpty()) }
+        var date by rememberSaveable { mutableStateOf(start.ifEmpty { now.toLocalDate().toString() }) }
+        AlertDialog(onDismissRequest={filling=false},title={Text("选择补写的位置")},text={Column {
+            if(options.isEmpty()) Text("没有符合条件的事件，请调整筛选或先创建事件。")
+            else Pick("事件",options.map { it.id to it.title },event) { event=it }
+            DateField("手记日期",date) { date=it }
+        }},confirmButton={TextButton(enabled=options.any { it.id==event } && runCatching { LocalDate.parse(date).year in 1..9999 }.getOrDefault(false),
+            onClick={filling=false;vm.edits.open(Entry(momentId=event,date=date,body=""))}) { Text("开始补写") }},
+            dismissButton={TextButton(onClick={filling=false}) { Text("取消") }})
     }
 }
 
@@ -186,16 +266,40 @@ internal fun copyPhoto(context:Context,uri:Uri,dest:File) {
 }
 
 @Composable
-fun Photo(name:String) {
+fun Photo(name:String,caption:String="",draftFile:File?=null) {
+    var full by rememberSaveable(name) { mutableStateOf(false) }
+    Column(Modifier.clickable(onClickLabel="查看原图") { full=true }) {
+        PhotoBitmap(name,caption,draftFile,false)
+        if(caption.isNotBlank()) Text(caption,color=Quiet)
+    }
+    if(full) androidx.compose.ui.window.Dialog(onDismissRequest={full=false},
+        properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)) {
+        Box(Modifier.fillMaxSize().background(Ink).safeDrawingPadding(),contentAlignment=Alignment.Center) {
+            PhotoBitmap(name,caption,draftFile,true)
+            Button(onClick={full=false},modifier=Modifier.align(Alignment.TopEnd)) { Text("关闭原图") }
+            if(caption.isNotEmpty()) Text(caption,Modifier.align(Alignment.BottomCenter).background(Paper).padding(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun PhotoBitmap(name:String,caption:String,draftFile:File?,full:Boolean) {
     val context=LocalContext.current
+    var attempt by remember(name) { mutableIntStateOf(0) }
     var loading by remember(name) { mutableStateOf(true) }
     var bitmap by remember(name) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(name) {
+    LaunchedEffect(name,attempt,full,draftFile) {
+        loading=true
         bitmap=try { withContext(Dispatchers.IO) {
-            val path=File(context.filesDir,"photos/$name").path
+            val source=draftFile ?: File(context.filesDir,"photos/$name")
+            if(!source.isFile) return@withContext null
+            val path=source.path
+            val thumb=File(context.cacheDir,"thumb-$name-${source.length()}-${source.lastModified()}.jpg")
+            if(!full && draftFile==null && thumb.isFile) BitmapFactory.decodeFile(thumb.path)?.let { return@withContext it }
             val opts=BitmapFactory.Options().apply { inJustDecodeBounds=true }
             BitmapFactory.decodeFile(path,opts)
-            while(maxOf(opts.outWidth,opts.outHeight)/opts.inSampleSize.coerceAtLeast(1)>1200) {
+            val limit=if(full) 2400 else 384
+            while(maxOf(opts.outWidth,opts.outHeight)/opts.inSampleSize.coerceAtLeast(1)>limit) {
                 opts.inSampleSize=opts.inSampleSize.coerceAtLeast(1)*2
             }
             opts.inJustDecodeBounds=false
@@ -214,27 +318,37 @@ fun Photo(name:String) {
                     8 -> setRotate(-90f)
                 }
             }
-            Bitmap.createBitmap(original,0,0,original.width,original.height,transform,true)
+            Bitmap.createBitmap(original,0,0,original.width,original.height,transform,true).also { oriented ->
+                if(oriented!==original) original.recycle()
+                if(!full && draftFile==null) runCatching {
+                    val temp=File.createTempFile("thumb-",".part",context.cacheDir)
+                    try { if(temp.outputStream().use { oriented.compress(Bitmap.CompressFormat.JPEG,85,it) }) temp.renameTo(thumb) }
+                    finally { temp.delete() }
+                }
+            }
         } } catch(e:CancellationException) { throw e } catch(e:Exception) { null }
         loading=false
     }
     bitmap?.let {
-        Image(it.asImageBitmap(),contentDescription="手记照片",contentScale=ContentScale.Fit,
-            modifier=Modifier.fillMaxWidth().heightIn(max=320.dp).clip(RoundedCornerShape(12.dp)))
-    } ?: Text(if(loading) "正在读取照片…" else "照片缺失或已损坏，请在「编辑手记」中重新选择",color=Quiet)
+        Image(it.asImageBitmap(),contentDescription=caption.ifEmpty { "手记照片" },contentScale=ContentScale.Fit,
+            modifier=if(full) Modifier.fillMaxSize() else Modifier.fillMaxWidth().heightIn(max=180.dp).clip(RoundedCornerShape(12.dp)))
+    } ?: Column { Text(if(loading) "正在读取照片…" else "照片缺失或已损坏，请在「编辑手记」中重新选择",color=if(full) Paper else Quiet)
+        if(!loading) Button(onClick={attempt++}) { Text("重试读取") }
+    }
 }
 
 @Composable
 fun Detail(d:Dated,data:Snapshot,vm:LifeViewModel,close:()->Unit,edit:(Moment)->Unit,select:(Moment)->Unit) {
     val m=d.moment
-    val context=LocalContext.current
     var deleting by remember(m.id) { mutableStateOf(false) }
-    val draft=vm.edits.draft<Entry>()?.takeIf { it.original.momentId==m.id }
-    val picker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if(uri!=null && draft!=null) vm.selectPhoto(draft,uri)
-    }
+    var trash by remember(m.id) { mutableStateOf<Entry?>(null) }
+    val entries=data.entries.filter { !it.deleted && it.momentId==m.id }
+    val album=entries.flatMap { it.images() }
     Form("事件详情",close) {
         Text(m.title,fontSize=28.sp,fontFamily=FontFamily.Serif)
+        album.find { it.id==m.cover }?.let { Photo(it.id,it.caption) }
+        val progress=d.target.progress(m.start.takeIf(String::isNotEmpty)?.let(LocalDate::parse),LocalWallTime.current.toInstant())
+        if(progress>=0) { Text("进度 ${(progress*100).toInt()}%"); LinearProgressIndicator(progress={progress.toFloat()},modifier=Modifier.fillMaxWidth()) }
         Text(d.target.label+(if(d.target.estimate) "　·　预估" else ""),color=Quiet)
         val names=data.people.filter { m.involves(it.id) }.joinToString("、") { it.name }
         Text(listOfNotNull(data.tagsById[m.category]?.name,names.takeIf { it.isNotBlank() }).joinToString("　·　"))
@@ -260,21 +374,38 @@ fun Detail(d:Dated,data:Snapshot,vm:LifeViewModel,close:()->Unit,edit:(Moment)->
         TextButton(onClick={edit(Moment(parent=m.id,owner=m.owner,others=m.others,category=m.category,
             zone=m.zone,kind="相对",anchor=m.id,value="-100",estimated=m.estimated))}) { Text("＋ 添加子事件或里程碑") }
         HorizontalDivider()
+        Text("相册 · ${album.size} 张",fontSize=19.sp)
+        if(album.isNotEmpty()) LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            items(album) { image -> Column(Modifier.width(144.dp)) {
+                Photo(image.id,image.caption)
+                TextButton(onClick={vm.write { setCover(m.id,if(m.cover==image.id) "" else image.id) }}) { Text(if(m.cover==image.id) "取消封面" else "设为封面") }
+            } }
+        }
         Text("时光记录",fontSize=19.sp)
-        Save("写一条手记") { vm.edits.open(Entry(momentId=m.id,date=LocalDate.now().toString(),body="")) }
-        data.entries.filter { it.momentId==m.id }.forEach { entry ->
+        val today=LocalWallTime.current.withZoneSameInstant(ZoneId.of(m.zone)).toLocalDate()
+        Save("写一条手记") { vm.edits.open(Entry(momentId=m.id,date=today.toString(),body="")) }
+        entries.forEach { entry ->
             Text(entry.date,color=Quiet)
-            if(entry.picture.isNotEmpty()) Photo(entry.picture)
+            entry.images().firstOrNull()?.let { Photo(it.id,it.caption) }
             if(entry.body.isNotEmpty()) Text(entry.body)
-            TextButton(onClick={vm.edits.open(entry)}) { Text("编辑手记") }
+            ActionRow { TextButton(onClick={vm.edits.open(entry)}) { Text("编辑手记") }
+                TextButton(onClick={trash=entry}) { Text("回收手记") } }
             HorizontalDivider()
         }
     }
-    if(deleting) AlertDialog(onDismissRequest={deleting=false},title={Text("移至回收站？")},
-        text={Text("手记和照片会保留，可在「我的」中恢复。")},
-        confirmButton={TextButton(onClick={vm.write { setState(m,"deleted");close() };deleting=false}) { Text("移除") }},
+    trash?.let { entry -> AlertDialog(onDismissRequest={trash=null},title={Text("回收 ${entry.date} 的手记？")},
+        text={Text("照片保留，可在「我的」恢复手记。")},confirmButton={TextButton(onClick={vm.write { removeEntry(entry) };trash=null}) { Text("确认回收") }},
+        dismissButton={TextButton(onClick={trash=null}) { Text("取消") }}) }
+    if(deleting) AlertDialog(onDismissRequest={deleting=false},title={Text("如何处理子事件和手记？")},
+        text={Column { Text("保留：子事件独立，引用本事件的活动倒计时固定为当前日期或区间；手记保留在足迹。一起回收：连同下级及手记移入回收站。原图均保留，可按上级、子事件、手记的顺序恢复。")
+            TextButton(onClick={vm.write { recycleEvent(m.id,true);close() };deleting=false}) { Text("子事件与手记一起回收",color=Ember) } }},
+        confirmButton={TextButton(onClick={vm.write { recycleEvent(m.id,false);close() };deleting=false}) { Text("仅回收此事件") }},
         dismissButton={TextButton(onClick={deleting=false}) { Text("取消") }})
-    draft?.let {
+}
+
+@Composable
+internal fun JournalEditor(vm:LifeViewModel,draft:EditDraft<Entry>) {
+        val picker=rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris -> vm.appendPhotos(draft,uris) }
         var item by vm.edits.binding(draft)
         val saving=vm.edits.saving
         AlertDialog(onDismissRequest=vm.edits::requestClose,title={Text("记录这一天")},text={
@@ -282,27 +413,28 @@ fun Detail(d:Dated,data:Snapshot,vm:LifeViewModel,close:()->Unit,edit:(Moment)->
                 if(vm.edits.error.isNotEmpty()) Text(vm.edits.error,color=Ember)
                 DateField("记录日期",item.date) { item=item.copy(date=it) }
                 Field("文字",item.body,4) { item=item.copy(body=it) }
+                val images=item.images()
+                fun replace(next:List<AlbumImage>) { item=item.copy(picture="",album=next.encoded()) }
+                images.forEachIndexed { index,image -> key(image.id) {
+                    val file=remember(image.id) { runCatching { vm.edits.photoFile(image.id) }.getOrNull()?.takeIf(File::isFile) }
+                    Photo(image.id,image.caption,file)
+                    Field("第 ${index+1} 张说明",image.caption) { caption -> replace(images.map { if(it.id==image.id) it.copy(caption=caption.take(256)) else it }) }
+                    ActionRow {
+                        TextButton(enabled=!saving && index>0,onClick={ replace(images.toMutableList().apply { add(index-1,removeAt(index)) }) }) { Text("前移") }
+                        TextButton(enabled=!saving && index<images.lastIndex,onClick={ replace(images.toMutableList().apply { add(index+1,removeAt(index)) }) }) { Text("后移") }
+                        TextButton(enabled=!saving,onClick={replace(images.filterNot { it.id==image.id })}) { Text("移除此图") }
+                    }
+                } }
                 TextButton(enabled=!saving,onClick={
                     try { picker.launch("image/*") } catch(e:android.content.ActivityNotFoundException) { vm.edits.failed("未找到可选择照片的应用") }
                 }) {
-                    Text(if(draft.photo.isNotEmpty()) "已选照片，重新选择" else if(item.picture.isNotBlank()) "更换照片" else "＋ 添加照片")
+                    Text("＋ 添加照片（可多选）")
                 }
                 if(draft.photo.isNotEmpty()) TextButton(enabled=!saving,onClick={vm.edits.update(draft) { it.copy(photo="") }}) { Text("撤销本次选图") }
             }
-        },confirmButton={Button(enabled=!saving && (item.body.isNotBlank() || item.picture.isNotBlank() || draft.photo.isNotEmpty()),
-            onClick={
-                vm.submit {
-                    require(runCatching { LocalDate.parse(item.date) }.isSuccess) { "日期格式应为 yyyy-MM-dd" }
-                    val imported=draft.photo.takeIf(String::isNotEmpty)?.let {
-                        val uri=if(it.startsWith("content://")) context.pickedDocument(Uri.parse(it)) else Uri.fromFile(vm.edits.photoFile(it))
-                        importPhoto(context,uri)
-                    }
-                    try { record(item.copy(picture=imported ?: item.picture)) }
-                    catch(e:Exception) { if(imported!=null) File(context.filesDir,"photos/$imported").delete(); throw e }
-                }
-            }) { Text(if(saving) "保存中" else "保存") }},
+        },confirmButton={Button(enabled=!saving && (item.body.isNotBlank() || item.images().isNotEmpty() || draft.photo.isNotEmpty()),
+            onClick={vm.saveJournal(draft)}) { Text(if(saving) "保存中" else "保存") }},
             dismissButton={TextButton(enabled=!saving,onClick=vm.edits::requestClose) { Text("取消") }})
-    }
 }
 
 @Composable

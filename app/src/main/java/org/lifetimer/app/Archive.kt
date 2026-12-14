@@ -85,22 +85,23 @@ object Archive {
                 "people" to (listOf(m.owner)+m.others.split(',')).filter { it.isNotBlank() }.distinct(),
                 "owner" to m.owner,"category" to m.category,"template" to m.template,
                 "corrected" to m.corrected,"state" to m.state,"pinned" to m.pinned,
-                "anchor" to m.anchor,"parent" to m.parent,"progress_start" to m.start,"unit" to m.unit)
+                "anchor" to m.anchor,"parent" to m.parent,"progress_start" to m.start,"unit" to m.unit,"cover" to m.cover)
             val copied=mutableSetOf<String>()
             for(e in data.entries) {
                 var link=""
                 var attachment=""
-                if(e.picture.isNotBlank()) {
-                    require(e.picture.matches(Regex("[a-f0-9-]{1,128}"))) { "照片标识无效" }
-                    val file=File(photos,e.picture)
-                    require(file.isFile && file.length() in 1..BackupZip.photoLimit && file.canonicalFile==File(photos.canonicalFile,e.picture)) { "手记照片缺失或无效，未能完整导出" }
-                    attachment=e.picture+"."+imageExtension(file)
-                    if(copied.add(attachment)) {
-                        file.inputStream().use { member("人生计时器/附件/$attachment",it,BackupZip.photoLimit) }
+                val albumFiles=mutableListOf<String>()
+                for(image in e.images()) {
+                    val file=File(photos,image.id)
+                    require(file.isFile && file.length() in 1..BackupZip.photoLimit && file.canonicalFile==File(photos.canonicalFile,image.id)) { "手记照片缺失或无效，未能完整导出" }
+                    val filename=image.id+"."+imageExtension(file)
+                    if(copied.add(filename)) {
+                        file.inputStream().use { member("人生计时器/附件/$filename",it,BackupZip.photoLimit) }
                     }
-                    link="\n\n![](../附件/$attachment)"
+                    if(image.id==e.picture) { attachment=filename; link="\n\n![](../附件/$attachment)" } else albumFiles+=filename
                 }
-                note("记录",e.date,e.id,"entry",e.body+link,"event" to e.momentId,"date" to e.date,"picture" to attachment)
+                note("记录",e.date,e.id,"entry",e.body+link+albumLinks(albumFiles),"event" to e.momentId,"date" to e.date,"picture" to attachment,
+                    "album" to e.album,"album_files" to albumFiles.joinToString(","),"deleted" to e.deleted)
             }
             markdown(BackupZip.manifest,BackupZip.sums(hashes))
         }

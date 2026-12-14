@@ -1,8 +1,10 @@
-# LifeTimer 0.2.1 本地备份（Markdown schema 1 / Room v1）
+# LifeTimer 0.2.5 本地备份（ZIP v2 / Markdown schema 1 扩展 / Room v2）
 
 在「我的 → 从备份恢复」选择 ZIP。选择和预览只读数据库，不申请持久目录权限，不修改 ZIP、笔记或正式照片目录。预览列出新增、相同、冲突、错误、每条记录的路径和 ID，以及照片和被忽略的普通笔记数。关闭即取消；只有「确认添加」会写入。请保留原 ZIP：未加密，可能包含原图元数据和回收站内容，不宜分享。
 
 ## 笔记、关联与正文
+
+0.2.5 继续读取 0.1 无清单 ZIP 及 0.2 带 v1 清单标记的 ZIP。新增字段缺省时按旧版解释：空封面、单图或无图、未回收手记。新版内容不保证旧应用可读；升级前单独保留旧版备份。
 
 0.2.1 不改变文件格式。自动节点保留原 `lt_id`，修改档案时以所属人物和模板定位。生日被清空后，停用的自动年龄节点仍可归档，不把缺失生日解释为某个默认日期。事件自身计入 64 层上限，上级和参照混合时按最长路径计数。导出按手记列表顺序写入 ZIP；恢复时按相反顺序插入新增手记，以保留同日条目的相对顺序。最近导出时间是本机状态，不随 ZIP 转移。
 
@@ -14,8 +16,8 @@
 | --- | --- | --- |
 | `person` | birth、relation、gender、zone、retirement_age、school_year | 无 |
 | `category` | rank | 无 |
-| `event` | precision、date、extra、zone、certainty、origin、owner、people、category、template、corrected、state、pinned、anchor、parent、progress_start、unit | 事件说明（含双链） |
-| `entry` | event、date、picture（旧版没有）；标题为手记日期 | 手记原文，分离导出器追加的照片链接 |
+| `event` | precision、date、extra、zone、certainty、origin、owner、people、category、template、corrected、state、pinned、anchor、parent、progress_start、unit、cover | 事件说明（含双链）；封面引用本事件手记的原图 ID |
+| `entry` | event、date、picture、album、album_files、deleted；标题为手记日期 | 正文保持原样；分离导出器追加的照片链接，回收记录不例外 |
 | `statistic` | person、event、unit、variables | **公式本身**，不保存一次计算的数值 |
 
 `day` 为本地日期；`instant` 为本地日期时间加 `zone`（夏令时重复时刻的选择在 `extra`）；`year`、`month` 分别为年和年月；`age` 是相对主要人物生日的周岁；`range` 的两端在 `date` 与 `extra`；**`offset` 的 `date` 是带符号整数天数**（−100000 到 +100000，文本负号用 ASCII `-`），`anchor` 是参照事件 ID。`parent` 是独立的上下级关系。引用须在备份中完整，不能用本机同名记录补齐。
@@ -56,7 +58,8 @@ lt_zone: UTC
 
 ## ZIP 和照片
 
-- 新导出保留旧版路径：`人生计时器/人物/`、`事件/`、`配置/分类/`、`配置/统计/`、`记录/` 与 `附件/`。新 ZIP 注释为 `LifeTimer-backup-sha256-v1`。`人生计时器/SHA256SUMS` 为 UTF-8，按完整路径排序，每行是小写 SHA-256、两个空格、路径、LF；覆盖**除清单本身以外所有普通文件的未压缩字节**。有新版标记但清单缺失，或清单缺项、多项、内容不符，都不能恢复。
+- 新导出保留旧版路径：`人生计时器/人物/`、`事件/`、`配置/分类/`、`配置/统计/`、`记录/` 与 `附件/`。新 ZIP 注释为 `LifeTimer-backup-sha256-v2`。`人生计时器/SHA256SUMS` 为 UTF-8，按完整路径排序，每行是小写 SHA-256、两个空格、路径、LF；覆盖**除清单本身以外所有普通文件的未压缩字节**。v1 或 v2 标记缺清单，或清单缺项、多项、内容不符，都不能恢复。
+- 新相册的 `lt_picture` 为空。`lt_album` 按显示顺序用分号分隔 `原图ID:图注`，图注为 UTF-8 的无填充 URL-safe Base64；最多 32 张、每张图注最多 256 个 UTF-16 码元。`lt_album_files` 按同序用英文逗号分隔附件文件名，正文尾部附有序 Markdown 图片链接。三者必须匹配；原图逐一校验，缩略图不导出。`lt_deleted: true` 不会跳过附件。`lt_cover` 必须是本事件某条手记的照片，手记回收后保留关联但不在详情展示该图。
 - 无标记、无清单的 0.1.0 ZIP 可预览和恢复。所有包均检查目录结尾、中央与本地头、条目边界、解压长度和 CRC。完整性不等于来源认证：这些不是签名，同时去掉标记和清单后无法与旧包区分。只选可信来源。
 - 旧版把照片附在手记正文末尾，如 `![](../附件/face.png)`，与正文之间有两个换行。`face` 是示意 ID。旧版无法区分同样写法的末尾正文与导出器链接，缺图或歧义不推测。新版另写 `lt_picture: "face.png"` 或 `lt_picture: ""`，使无图手记的同形文字能原样返回。只认备份附件目录；不跟随外链、双链或任意相对路径。照片 ID 限 `[a-f0-9-]{1,128}`；相同 ID 可供多条手记共享。孤儿附件、不完整链接、同 ID 多文件均阻止恢复。
 - 仅支持常规单卷 ZIP，Stored / Deflate，UTF-8 路径；不支持加密、ZIP64、符号链接和无关二进制文件。拒绝绝对路径、反斜线、控制字符、点路径段和重复路径。位置由程序分配，不按 ZIP 路径解压到文件系统。

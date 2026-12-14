@@ -13,6 +13,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.*
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
@@ -72,6 +73,9 @@ internal fun LifeTimer(vm: LifeViewModel,clock:ForegroundClock) {
     var focus by rememberSaveable { mutableStateOf("") }
     var opened by rememberSaveable { mutableStateOf("") }
     var listing by rememberSaveable { mutableStateOf(false) }
+    val pagesState=rememberSaveableStateHolder()
+    var week by rememberSaveable { mutableStateOf("") }
+    var weekPerson by rememberSaveable { mutableStateOf("") }
     val editing=vm.edits.current?.original
     val now=LocalWallTime.current.toInstant()
     val lifecycle=LocalLifecycleOwner.current.lifecycle
@@ -92,8 +96,7 @@ internal fun LifeTimer(vm: LifeViewModel,clock:ForegroundClock) {
         }
     }
     val events=targets.map { (moment,target) -> Dated(moment,target,target.phase(now)) }
-    val detailId=(editing as? Entry)?.momentId ?: opened
-    val current=events.find { it.moment.id==detailId }
+    val current=events.find { it.moment.id==opened }
     LaunchedEffect(data.events) {
         if (data.events.isNotEmpty() && focus.isEmpty()) {
             val first=events.find { it.moment.pinned } ?: events.find { it.phase!=Phase.PAST } ?: events.firstOrNull()
@@ -116,6 +119,7 @@ internal fun LifeTimer(vm: LifeViewModel,clock:ForegroundClock) {
             editing!=null -> vm.edits.requestClose()
             listing -> listing=false
             opened.isNotEmpty() -> opened=""
+            week.isNotEmpty() && tab==2 -> { week="";tab=1 }
             else -> tab=0
         }
     }
@@ -126,7 +130,7 @@ internal fun LifeTimer(vm: LifeViewModel,clock:ForegroundClock) {
         bottomBar={
             if (!overlay) NavigationBar(containerColor=Paper,tonalElevation=0.dp) {
                 pages.forEachIndexed { i,name ->
-                    NavigationBarItem(selected=tab==i,onClick={tab=i},label={Text(name)},icon={
+                    NavigationBarItem(selected=tab==i,onClick={week="";tab=i},label={Text(name)},icon={
                         Canvas(Modifier.size(24.dp)) { navIcon(i,if(tab==i) Ink else Quiet) }
                     })
                 }
@@ -146,14 +150,21 @@ internal fun LifeTimer(vm: LifeViewModel,clock:ForegroundClock) {
                 }
                 listing -> EventList(events,data,::close,{ show(it) }) { edit(Moment()) }
                 current!=null -> Detail(current,data,vm,::close,::edit,::select)
-                tab==1 || editing is Statistic -> Weeks(data,vm) { vm.edits.open(Profile()) }
+                tab==1 || editing is Statistic -> pagesState.SaveableStateProvider("weeks") {
+                    Weeks(data,vm,{ person,start ->
+                        pagesState.removeState("weekTimeline");weekPerson=person;week=start.toString();tab=2
+                    }) { vm.edits.open(Profile()) }
+                }
                 tab==0 -> ClockPage(events,data,past,focus,now,
                     { past=it; focus="_" },{ focus=it },{ listing=true },::edit,::select,vm)
-                tab==2 -> Timeline(events,data,::select)
+                tab==2 -> pagesState.SaveableStateProvider(if(week.isEmpty()) "timeline" else "weekTimeline") {
+                    Timeline(data,vm,if(week.isEmpty()) "" else weekPerson,week,if(week.isEmpty()) null else ::close,::select)
+                }
                 else -> Settings(data,vm) { vm.edits.open(it) }
             }
         }
     }
+    vm.edits.draft<Entry>()?.let { JournalEditor(vm,it) }
     if(vm.edits.discarding) AlertDialog(onDismissRequest=vm.edits::keepEditing,
         title={Text("放弃未保存的修改？")},text={Text("可以继续编辑，已保存的记录不会改变。")},
         confirmButton={TextButton(onClick=vm.edits::finish) { Text("放弃修改") }},

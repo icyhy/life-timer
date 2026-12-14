@@ -12,11 +12,26 @@ internal object RestoreRoom {
     private val restoring=Mutex()
     suspend fun recover(db:LifeDb,photos:File) = withContext(Dispatchers.IO) {
         restoring.withLock {
-            val refs=db.dao().backupEntries().map { it.picture }.toSet()
+            val refs=db.dao().backupEntries().flatMap { it.images() }.map { it.id }.toSet()
             try { BackupFiles(photos).reconcile(refs) } catch (_:java.io.IOException) { /* Retry on next launch. */ }
         }
     }
     suspend fun snapshot(dao:LifeDao)=Snapshot(dao.profiles(),dao.tags(),dao.all(),dao.backupEntries(),dao.backupStatistics())
+
+    suspend fun record(db:LifeDb,photos:File,staged:Map<String,File>,entry:Entry)=withContext(Dispatchers.IO+NonCancellable) {
+        restoring.withLock {
+            val files=BackupFiles(photos)
+            try {
+                db.withTransaction {
+                    val existing=db.dao().entry(entry.id)?.images().orEmpty().map { it.id }.toSet()
+                    for(image in entry.images()) require(image.id in staged || image.id in existing) { "草稿照片缺失，请重新选择后保存" }
+                    for((id,file) in staged) files.install(id,BackupPhoto(file,BackupZip.hash(file)))
+                    LifeStore(db).record(entry)
+                }
+            } catch(ex:Throwable) { files.rollback(); throw ex }
+            files.committed()
+        }
+    }
 
     suspend fun confirm(db:LifeDb,backup:ReadBackup,preview:BackupPreview,photos:File) = withContext(Dispatchers.IO+NonCancellable) {
         restoring.withLock {
@@ -32,9 +47,9 @@ internal object RestoreRoom {
                     for(event in data.events) if(event.id in add) dao.write(event)
                     val installed=mutableSetOf<String>()
                     for(entry in data.entries) if(entry.id in add) {
-                        if(entry.picture.isNotEmpty() && installed.add(entry.picture)) {
-                            val photo=backup.photos.getValue(entry.picture)
-                            RestoreImages.check(photo.file); files.install(entry.picture,photo)
+                        for(image in entry.images()) if(installed.add(image.id)) {
+                            val photo=backup.photos.getValue(image.id)
+                            RestoreImages.check(photo.file); files.install(image.id,photo)
                         }
                     }
                     for(entry in data.entries.asReversed()) if(entry.id in add) dao.write(entry)

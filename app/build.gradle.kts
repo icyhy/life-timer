@@ -13,8 +13,8 @@ android {
         applicationId = "org.lifetimer.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.1"
+        versionCode = 4
+        versionName = "0.2.5"
         val sideBySide = providers.gradleProperty("sideBySide").isPresent
         if (sideBySide) applicationIdSuffix = ".trial"
         manifestPlaceholders["appLabel"] = if (sideBySide) "@string/trial_name" else "@string/app_name"
@@ -49,6 +49,7 @@ dependencies {
 // Optional Android JVM tests. The normal unit-test task needs no simulated Android image.
 if (providers.gradleProperty("simulateAndroid").isPresent) {
     android.sourceSets["test"].java.srcDir("src/simulation/java")
+    android.sourceSets["test"].resources.srcDir("schemas")
     android.testOptions.unitTests.isIncludeAndroidResources = true
     dependencies {
         testImplementation("org.robolectric:robolectric:4.14.1")
