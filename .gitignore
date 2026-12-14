@@ -42,6 +42,9 @@ google-services.json
 /backups/
 /vault/
 
+# Python test caches
+__pycache__/
+
 # Editors, OS and local repository metadata
 .idea/
 .vscode/

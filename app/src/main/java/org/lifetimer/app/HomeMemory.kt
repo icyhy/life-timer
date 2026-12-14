@@ -22,7 +22,12 @@ internal fun token(vararg fields:String):String {
 internal data class MemoryRef(val key:String,val hash:String,val watches:Set<String>)
 internal data class Grant(val ref:MemoryRef,val last:Long?=null)
 internal data class HomePrefs(val enabled:Boolean=false,val scene:Scene=Scene.AUTO,val still:Boolean=false,
-    val grants:Map<String,Grant> = emptyMap()) {
+    val grants:Map<String,Grant> = emptyMap(),val styles:Map<String,EventStyle> = emptyMap()) {
+    fun styleFor(id:String)=styles[token("event",id)] ?: EventStyle()
+    fun withStyle(id:String,style:EventStyle):HomePrefs {
+        val key=token("event",id)
+        return copy(styles=if(style.theme==HomeTheme.ORIGINAL) styles-key else styles+(key to style))
+    }
     fun allowed(ref:MemoryRef)=grants[ref.key]?.ref==ref
     fun permit(ref:MemoryRef,allow:Boolean)=when {
         !allow -> copy(grants=grants-ref.key)
@@ -53,14 +58,18 @@ internal class HomeFile(private val file:File) {
             require(key in ref.watches && (ref.watches+hash).all { it.matches(Regex("[0-9a-f]{64}")) })
             key to Grant(ref,last.takeIf(String::isNotEmpty)?.toLong())
         }
+        val styles=rows.stringPropertyNames().filter { it.startsWith("style.") }.mapNotNull { name ->
+            EventStyle.decode(rows.getProperty(name))?.let { name.removePrefix("style.") to it }
+        }.toMap()
         HomePrefs(rows.getProperty("enabled").toBooleanStrict(),Scene.valueOf(rows.getProperty("scene")),
-            rows.getProperty("still").toBooleanStrict(),grants)
+            rows.getProperty("still").toBooleanStrict(),grants,styles)
     } catch (_:Exception) { HomePrefs() }
 
     @Synchronized fun update(change:(HomePrefs)->HomePrefs) {
         val next=change(current.value); if(next==current.value) return
         val rows=buildString {
             appendLine("enabled=${next.enabled}"); appendLine("scene=${next.scene.name}"); appendLine("still=${next.still}")
+            next.styles.forEach { (key,style) -> appendLine("style.$key=${style.encode()}") }
             next.grants.forEach { (key,grant) -> appendLine("grant.$key=${grant.ref.hash}:${grant.last ?: ""}:${grant.ref.watches.joinToString(",")}") }
         }
         val staging=File(file.parentFile,file.name+".tmp")

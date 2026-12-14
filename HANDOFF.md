@@ -1,6 +1,12 @@
 # Life Timer 开发交接
 
-## 当前交接 · 2026-12-14 · v0.4.0（6）本地试用版
+## 当前交接 · 2026-12-14 · v0.5.0（7）本地试用版
+
+基于 `3ffced7`，见 [验收记录](VERIFICATION.md)。`HarborModel.kt` 决定日期进度和灯光，`HarborDrawing.kt` 绘制岸景，`HarborEditor.kt` 管理预览和显式保存，`HomeMemory.kt` 按事件保存本地偏好。按 `python3.12 -m unittest discover -s tests -p '*_contract.py'` 验证页面接线，再按下文执行 Gradle。`tests/m5_contract.py` 属于此次首页改动。Room 仍为 v2。
+
+[项目方案 §6.4 和 §6.5](LifeTimer-Plan.md) 记录了已确认的相框方向。相框是独立应用，手机负责设置并同步展示内容。当前只交付手机首页样式。照片选择、相框配对、跨设备同步验收和网关开发按各自阶段推进。
+
+## 上一版交接 · 2026-12-14 · v0.4.0（6）本地试用版
 
 已通过本地构建和设备验证，范围见[验收记录](VERIFICATION.md)。时光页和湖景在 `MainActivity.kt`，场景分时在 `LakeScene.kt`，授权与轮换在 `HomeMemory.kt`、`MemorySources.kt`，设置与阅读在 `HomeControls.kt`。`Store.kt` 的写入代理负责使授权失效，Room 仍为 v2。`tests/m4_contract.py` 属于本次首页测试。跨设备与网关仍待验收或开发。
 

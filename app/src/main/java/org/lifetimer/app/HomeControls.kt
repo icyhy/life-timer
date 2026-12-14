@@ -21,7 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-private fun HomeSwitch(label:String,checked:Boolean,change:(Boolean)->Unit) {
+internal fun HomeSwitch(label:String,checked:Boolean,change:(Boolean)->Unit) {
     Row(Modifier.fillMaxWidth().toggleable(checked,role=Role.Switch,onValueChange=change).heightIn(min=48.dp),
         verticalAlignment=Alignment.CenterVertically) {
         Text(label,Modifier.weight(1f).padding(end=8.dp)); Switch(checked=checked,onCheckedChange=null)

@@ -353,8 +353,8 @@ fun Detail(d:Dated,data:Snapshot,vm:LifeViewModel,close:()->Unit,edit:(Moment)->
     Form("事件详情",close) {
         Text(m.title,fontSize=28.sp,fontFamily=FontFamily.Serif)
         album.find { it.id==m.cover }?.let { Photo(it.id,it.caption) }
-        val progress=d.target.progress(m.start.takeIf(String::isNotEmpty)?.let(LocalDate::parse),LocalWallTime.current.toInstant())
-        if(progress>=0) { Text("进度 ${(progress*100).toInt()}%"); LinearProgressIndicator(progress={progress.toFloat()},modifier=Modifier.fillMaxWidth()) }
+        val progress=d.target.progress(progressStart(m.start),LocalWallTime.current.toInstant())
+        if(progress>=0) { Text("进度 %.1f%%".format(progress*100)); LinearProgressIndicator(progress={progress.toFloat()},modifier=Modifier.fillMaxWidth()) }
         Text(d.target.label+(if(d.target.estimate) "　·　预估" else ""),color=Quiet)
         val names=data.people.filter { m.involves(it.id) }.joinToString("、") { it.name }
         Text(listOfNotNull(data.tagsById[m.category]?.name,names.takeIf { it.isNotBlank() }).joinToString("　·　"))
@@ -365,6 +365,7 @@ fun Detail(d:Dated,data:Snapshot,vm:LifeViewModel,close:()->Unit,edit:(Moment)->
             TextButton(onClick={vm.write { pin(m) }}) { Text(if(m.pinned) "取消置顶" else "置顶") }
             TextButton(onClick={deleting=true}) { Text("移至回收站",color=Ember) }
         }
+        EventStyleButton(d,vm)
         PosterButton(d,vm)
         Text("首页回忆只展示逐条选入的旧记录。可在「我的」开启或关闭；修改、取消或回收后需要重新选入。",color=Quiet)
         data.byId[m.parent]?.takeIf { it.state=="active" }?.let { parent ->

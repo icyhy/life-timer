@@ -191,7 +191,7 @@ fun DrawScope.navIcon(i:Int,c:Color) {
 }
 
 @Composable
-internal fun Lake(past:Boolean,scene:Scene,still:Boolean) {
+internal fun Lake(past:Boolean,scene:Scene,still:Boolean,harbor:HarborFrame?=null,sail:Sail=Sail.CLAY) {
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val moving=!still && scene!=Scene.STATIC && lifecycle==Lifecycle.State.RESUMED
     val ripple=remember(scene,past) { Animatable(0f) }
@@ -250,10 +250,13 @@ internal fun Lake(past:Boolean,scene:Scene,still:Boolean) {
             val x=w*((i*83)%101)/101f; val y=h*(.694f+((i*31)%87)/760f)
             drawLine(Paper.copy(alpha=.26f),Offset(x,y),Offset(x+w*.045f,y),1.dp.toPx())
         }
-        val mast=w*.54f
-        drawPath(Path().apply { moveTo(mast,h*.705f);lineTo(mast,h*.768f);lineTo(mast-w*.055f,h*.768f);close() },Paper)
-        drawPath(Path().apply { moveTo(mast+w*.008f,h*.72f);lineTo(mast+w*.008f,h*.768f);lineTo(mast+w*.044f,h*.768f);close() },Color(0xFFF5BD85))
-        drawLine(deep,Offset(mast-w*.06f,h*.776f),Offset(mast+w*.05f,h*.776f),4.dp.toPx(),StrokeCap.Round)
+        val mast=if(harbor!=null) drawHarbor(harbor,sail,scene) else {
+            val center=w*.54f
+            drawPath(Path().apply { moveTo(center,h*.705f);lineTo(center,h*.768f);lineTo(center-w*.055f,h*.768f);close() },Paper)
+            drawPath(Path().apply { moveTo(center+w*.008f,h*.72f);lineTo(center+w*.008f,h*.768f);lineTo(center+w*.044f,h*.768f);close() },Color(0xFFF5BD85))
+            drawLine(deep,Offset(center-w*.06f,h*.776f),Offset(center+w*.05f,h*.776f),4.dp.toPx(),StrokeCap.Round)
+            center
+        }
         val wave=ripple.value
         if(moving && animating && wave>0f && wave<1f) {
             val width=w*(.04f+.14f*wave); val height=h*(.004f+.01f*wave)
@@ -274,7 +277,12 @@ fun ClockPage(all:List<Dated>,data:Snapshot,past:Boolean,focus:String,now:Instan
             .thenBy { it.target.instant }.thenBy { it.moment.id })
     val home by vm.home.state.collectAsStateWithLifecycle()
     val local=LocalWallTime.current
-    val scene=remember(home.scene,local.hour) { home.scene.at(local) }
+    val myScene=remember(home.scene,local.hour) { home.scene.at(local) }
+    val pager=key(past) { rememberPagerState(initialPage=items.indexOfFirst { it.moment.id==focus }.coerceAtLeast(0)) { items.size } }
+    val shown=items.getOrNull(pager.currentPage)
+    val style=remember(home.styles,shown?.moment?.id) { shown?.let { home.styleFor(it.moment.id) } ?: EventStyle() }
+    val scene=style.scene(myScene)
+    val harbor=shown?.takeIf { style.theme==HomeTheme.HARBOR }?.harborFrame(now,scene,style.lamp)
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val foreground=lifecycle==Lifecycle.State.RESUMED && vm.edits.current==null
     val night=scene==Scene.NIGHT
@@ -284,7 +292,7 @@ fun ClockPage(all:List<Dated>,data:Snapshot,past:Boolean,focus:String,now:Instan
     val largeText=LocalDensity.current.fontScale>1.2f
     val scrim=(if(night) Color(0xFF192636) else Paper).copy(alpha=.92f)
     Box(Modifier.fillMaxSize()) {
-        Lake(past,scene,home.still || !foreground)
+        Lake(past,scene,home.still || myScene==Scene.STATIC || !foreground,harbor,style.sail)
         Column {
             ActionRow(Modifier.padding(horizontal=8.dp)) {
                 TextButton(onClick=list) { Text("全部",color=foregroundInk) }
@@ -306,7 +314,6 @@ fun ClockPage(all:List<Dated>,data:Snapshot,past:Boolean,focus:String,now:Instan
                     }
                 }
             } else key(past) {
-                val pager=rememberPagerState(initialPage=items.indexOfFirst { it.moment.id==focus }.coerceAtLeast(0)) { items.size }
                 LaunchedEffect(focus,items.map { it.moment.id }) {
                     val to=items.indexOfFirst { it.moment.id==focus }
                     if(to>=0 && to!=pager.currentPage && !pager.isScrollInProgress) pager.scrollToPage(to)
@@ -329,7 +336,7 @@ fun ClockPage(all:List<Dated>,data:Snapshot,past:Boolean,focus:String,now:Instan
                         else -> if(goal.first!=goal.last) m.title+" · 预计" else "距离"+m.title+(if(goal.estimate) "约还有" else "还有")
                     }
                     val units=if(goal.instant!=null) listOf("天","周","年月日","时分秒","小时","秒") else listOf("天","周","年月日")
-                    val progress=goal.progress(m.start.takeIf { it.isNotEmpty() }?.let { LocalDate.parse(it) },now)
+                    val progress=goal.progress(progressStart(m.start),now)
                     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal=22.dp)) {
                         val compact=maxHeight<475.dp
                         val size=min(maxWidth.value,maxHeight.value*.61f)
