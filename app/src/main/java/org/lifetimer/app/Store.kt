@@ -82,6 +82,12 @@ data class Statistic(
 
 @Dao
 interface LifeDao {
+    @Query("SELECT * FROM RiverScene ORDER BY rowid") fun scenes():Flow<List<RiverScene>>
+    @Query("SELECT * FROM RiverScene ORDER BY rowid") suspend fun backupScenes():List<RiverScene>
+    @Upsert suspend fun write(value:RiverScene)
+    @Query("SELECT * FROM Dream ORDER BY rowid") fun dreams():Flow<List<Dream>>
+    @Query("SELECT * FROM Dream ORDER BY rowid") suspend fun backupDreams():List<Dream>
+    @Upsert suspend fun write(value:Dream)
     @Query("SELECT * FROM Statistic ORDER BY rowid") fun statistics(): Flow<List<Statistic>>
     @Upsert suspend fun write(value:Statistic)
     @Delete suspend fun remove(value:Statistic)
@@ -114,7 +120,19 @@ val MIGRATION_1_2=object:androidx.room.migration.Migration(1,2) {
     }
 }
 
-@Database(entities=[Moment::class,Profile::class,Category::class,Entry::class,Statistic::class], version=2)
+val MIGRATION_2_3=object:androidx.room.migration.Migration(2,3) {
+    override fun migrate(db:androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE Dream (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, date TEXT NOT NULL, diary TEXT NOT NULL, eventId TEXT NOT NULL, deleted INTEGER NOT NULL, style TEXT NOT NULL, light TEXT NOT NULL, still INTEGER NOT NULL, album TEXT NOT NULL, source TEXT NOT NULL, contentType TEXT NOT NULL, generationNote TEXT NOT NULL)")
+    }
+}
+
+val MIGRATION_3_4=object:androidx.room.migration.Migration(3,4) {
+    override fun migrate(db:androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE RiverScene (id TEXT NOT NULL PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, story TEXT NOT NULL, era TEXT NOT NULL, origin TEXT NOT NULL, sourceId TEXT NOT NULL, journal TEXT NOT NULL, album TEXT NOT NULL, versions TEXT NOT NULL, cover TEXT NOT NULL, created INTEGER NOT NULL, hidden INTEGER NOT NULL, ownerId TEXT NOT NULL)")
+    }
+}
+
+@Database(entities=[Moment::class,Profile::class,Category::class,Entry::class,Statistic::class,Dream::class,RiverScene::class], version=4)
 abstract class LifeDb: RoomDatabase() {
     abstract fun rawDao(): LifeDao
     internal var homeDao:LifeDao?=null
@@ -126,7 +144,8 @@ data class Snapshot(
     val tags: List<Category> = emptyList(),
     val events: List<Moment> = emptyList(),
     val entries: List<Entry> = emptyList(),
-    val stats: List<Statistic> = emptyList()
+    val stats: List<Statistic> = emptyList(),
+    val dreams:List<Dream> = emptyList(), val scenes:List<RiverScene> = emptyList()
 ) {
     val byId = events.associateBy { it.id }
     val peopleById = people.associateBy { it.id }
@@ -208,7 +227,10 @@ data class Snapshot(
 
 class LifeStore(private val db: LifeDb) {
     private val dao = db.dao()
-    val state = combine(dao.people(),dao.categories(),dao.moments(),dao.entries(),dao.statistics(),::Snapshot)
+    val state = combine(dao.people(),dao.categories(),dao.moments(),dao.entries(),dao.statistics()) { people,tags,events,entries,stats ->
+        Snapshot(people,tags,events,entries,stats)
+    }.combine(dao.dreams()) { data,dreams -> data.copy(dreams=dreams) }
+        .combine(dao.scenes()) { data,scenes -> data.copy(scenes=scenes) }
 
     suspend fun initialize() = db.withTransaction {
         if (dao.tags().isEmpty()) defaultCategories.forEachIndexed { i, name ->
@@ -450,10 +472,13 @@ class LifeViewModel(app: Application): AndroidViewModel(app) {
             }
         }
     }
-    private val db = Room.databaseBuilder(app,LifeDb::class.java,"life-timer.db").addMigrations(MIGRATION_1_2).build().also {
+    private val db = Room.databaseBuilder(app,LifeDb::class.java,"life-timer.db").addMigrations(MIGRATION_1_2,MIGRATION_2_3,MIGRATION_3_4).build().also {
         it.homeDao=HomeDao(it.rawDao(),home)
     }
     val store = LifeStore(db)
+    internal val riverDrawing=RiverDrawing(app,db)
+    suspend fun saveDream(dream:Dream, additions:List<Uri> = emptyList()):Unit =
+        RestoreRoom.saveDream(getApplication<Application>(),db,dream,additions)
     internal val syncBinding=SyncBinding(app,db)
     private val receipts=app.getSharedPreferences("backup",0)
     val backupProblem=androidx.compose.runtime.mutableStateOf<String?>(null)
@@ -469,7 +494,7 @@ class LifeViewModel(app: Application): AndroidViewModel(app) {
             staged.inputStream().use { input -> BackupZip.read(input,app.cacheDir) }.use { backup ->
                 val preview=BackupPreview.compare(data,backup,photos)
                 val errors=preview.errors+RestoreImages.errors(backup)
-                check(backup.verified && errors.isEmpty() && preview.conflictIds.isEmpty()) { errors.firstOrNull() ?: "导出校验失败" }
+                check(backup.verified && errors.isEmpty() && preview.conflictIds.isEmpty() && backup.scan.data.dreams==data.dreams && backup.scan.data.scenes==data.scenes) { errors.firstOrNull() ?: "导出校验失败" }
             }
             requireNotNull(app.contentResolver.openOutputStream(target,"wt")) { "目标文件无法打开" }.use { output ->
                 staged.inputStream().use { it.copyTo(output) }

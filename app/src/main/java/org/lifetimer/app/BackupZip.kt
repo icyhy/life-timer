@@ -85,7 +85,7 @@ internal object BackupZip {
                 val photo=photoPath.matchEntire(path); val limit=when {
                     entry.isDirectory -> 0L
                     photo!=null -> photoLimit
-                    path.endsWith(".md",true) || path==manifest -> minOf(mib.toLong(),notesLimit-notesSize)
+                    path.endsWith(".md",true) || path==manifest || path.startsWith(RiverArchive.prefix) && path.endsWith(".river") -> minOf(mib.toLong(),notesLimit-notesSize)
                     else -> error("不支持的 ZIP 条目: $path")
                 }
                 require(member.size<=minOf(limit,totalLimit-total)) { "$path: 超过大小限制" }; total+=member.size
@@ -103,15 +103,28 @@ internal object BackupZip {
             } }
             require(comment !in listOf(marker,"LifeTimer-backup-sha256-v1") || expected!=null) { "缺少 SHA-256 清单" }
             require(expected==null || expected==sums(hashes)) { "SHA-256 清单与内容不符" }
-            archive.delete(); val scan=BackupMarkdown.scan(files); val errors=scan.errors.toMutableList(); val used=mutableSetOf<String>()
+            archive.delete(); val privateFiles=files.filterKeys { it.startsWith(RiverArchive.prefix) }; require(privateFiles.isEmpty() || expected!=null) { "长河备份缺少摘要清单" }
+            val scenes=privateFiles.map { (path,text) -> RiverArchive.read(path,text) }
+            val base=BackupMarkdown.scan(files-privateFiles.keys); val scan=base.copy(data=base.data.copy(scenes=scenes))
+            val errors=scan.errors.toMutableList(); val used=mutableSetOf<String>()
+            for(scene in scenes) {
+                RiverArchive.links(scene,scan.data)
+                for(id in RiverArchive.media(scene)) { require(id in photos) { "长河附件缺失" }; used+=id }
+                for(work in scene.art()) checkDrawing(photos.getValue(work.hash).file,work.bytes,work.hash)
+            }
             val notes=scan.notes.associateBy { it.id }
-            for(entry in scan.data.entries) {
-                val note=notes.getValue(entry.id)
-                for((image,name) in entry.images().zip(note.attachments)) {
-                    if("人生计时器/附件/$name" !in hashes) errors+="${note.path}: 缺少附件 $name" else used+=image.id
+            fun checkAttachments(id:String,ids:List<String>) {
+                val note=notes.getValue(id)
+                for((imageId,name) in ids.zip(note.attachments)) {
+                    if("人生计时器/附件/$name" !in hashes) errors+="${note.path}: 缺少附件 $name" else used+=imageId
                 }
             }
-            for(id in photos.keys-used) errors+="附件/$id: 未被手记引用"
+            for(entry in scan.data.entries) checkAttachments(entry.id,entry.images().map { it.id })
+            for(dream in scan.data.dreams) {
+                val ids=dream.photoIds(); checkAttachments(dream.id,ids)
+                if(ids.sumOf { photos[it]?.file?.length() ?: 0L }>BackupZip.albumLimit) errors+="${notes.getValue(dream.id).path}: 照片总大小超限"
+            }
+            for(id in photos.keys-used) errors+="附件/$id: 未被记录引用"
             return ReadBackup(scan.copy(errors=errors),photos,expected!=null,scratch)
         } catch(ex:Throwable) { scratch.deleteRecursively(); throw ex }
     }

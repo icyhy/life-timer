@@ -32,8 +32,12 @@ import kotlinx.coroutines.*
 @Composable
 fun Settings(data:Snapshot,vm:LifeViewModel,edit:(Profile)->Unit) {
     var tag by remember { mutableStateOf<Category?>(null) }
+    var direct by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if(direct) { DirectFrameScreen(null,null) { direct=false }; return }
     Form("我的") {
         HomeSettings(vm)
+        HorizontalDivider()
+        FramePhone { direct=true }
         HorizontalDivider()
         Text("人物档案",fontSize=19.sp)
         data.people.forEach { p ->
@@ -64,7 +68,7 @@ fun Settings(data:Snapshot,vm:LifeViewModel,edit:(Profile)->Unit) {
         ArchiveButton(data,vm)
         SyncButton(vm.syncBinding)
         val label = if (BuildConfig.APPLICATION_ID.endsWith(".trial")) R.string.trial_name else R.string.app_name
-        Text("${androidx.compose.ui.res.stringResource(label)}  ·  ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）\n当前为离线版，卸载前请先导出并核对备份。",color=Quiet)
+        Text("${androidx.compose.ui.res.stringResource(label)}  ·  ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）\n日常记录可离线使用；绘图、相框直连和家庭分享使用网关。卸载前请导出并核对私人备份。",color=Quiet)
     }
     tag?.let { item ->
         var name by remember(item) { mutableStateOf(item.name) }

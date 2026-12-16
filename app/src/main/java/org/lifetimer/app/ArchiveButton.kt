@@ -80,8 +80,9 @@ fun ArchiveButton(data:Snapshot,vm:LifeViewModel) {
                 item {
                     Text("新增 ${preview.newIds.size} · 相同 ${preview.sameIds.size} · 冲突 ${preview.conflictIds.size} · 错误 ${preview.errors.size}")
                     val records=backup.scan.data
-                    Text("人物 ${records.people.size} · 分类 ${records.tags.size} · 事件 ${records.events.size} · 手记 ${records.entries.size} · 统计 ${records.stats.size}")
+                    Text("人物 ${records.people.size} · 分类 ${records.tags.size} · 事件 ${records.events.size} · 手记 ${records.entries.size} · 统计 ${records.stats.size} · 梦境 ${records.dreams.size}")
                     Text("照片 ${backup.photos.size} · 普通笔记（忽略）${backup.scan.ignored.size}")
+                    Text("私人长河 ${records.scenes.size} · AI 版本 ${records.scenes.sumOf { it.art().size }}（不恢复凭据或绘图任务）")
                     Text(if(backup.verified) "已核对 SHA-256 清单" else "旧版 ZIP：已核对 CRC，没有 SHA-256 清单")
                     Text("只添加新记录。冲突保留本机版本，备份文件不变。")
                 }

@@ -65,7 +65,7 @@ internal object SyncMerge {
     }
     fun scan(notes:Notes):MarkdownScan {
         val clean=notes.mapNotNull { (path,raw) -> at(path) { layout(raw)?.let { path to it.render(clean=true) } } }.toMap()
-        return BackupMarkdown.scan(clean).also { require(it.errors.isEmpty()) { it.errors.joinToString("\n") } }
+        return BackupMarkdown.scan(clean,allowDreams=false).also { require(it.errors.isEmpty()) { it.errors.joinToString("\n") } }
     }
     private inline fun <T> at(path:String,action:()->T):T = try { action() } catch(ex:Exception) {
         throw IllegalArgumentException("$path: ${ex.message}",ex)
@@ -73,7 +73,7 @@ internal object SyncMerge {
     private fun docs(notes:Notes):Map<String,Doc> = buildMap {
         for((path,raw) in notes) at(path) {
             val layout=layout(raw) ?: return@at
-            val scan=BackupMarkdown.scan(mapOf(path to layout.render(clean=true)),false)
+            val scan=BackupMarkdown.scan(mapOf(path to layout.render(clean=true)),false,allowDreams=false)
             require(scan.errors.isEmpty()) { scan.errors.joinToString() }; val note=scan.notes.single()
             val filenames=note.attachments.associateBy { it.substringBeforeLast('.') }
             Archive.documents(scan.data,filenames::getValue) { _,canonical ->

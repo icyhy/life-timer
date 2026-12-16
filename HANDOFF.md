@@ -1,8 +1,31 @@
 # Life Timer 开发交接
 
-[开发日志](DEVLOG.md)列出了本地归档与公开提交的对应关系。当前源码为 v0.5.2。Android 11 模拟器已验证 v0.5.2 覆盖升级、冷启动、归档及目录同步，Mate 40 Pro 验收至 v0.5.0。
+## 当前交接 · 2026-12-16
 
-## 当前交接 · 2026-12-14 · v0.5.2（9）
+手机 `app` v0.13.2（19），相框 `frame` v0.13.0（4）。两端从 `shared` 引入共用代码。`-PsideBySide` 用于手机试用包。绘图、家庭分享和相框展示依赖另行部署的网关，离线体验不需要设备凭据。
+
+- `RoamScreen.kt` 和 `RiverScreen.kt` 管理长河、日历与旧梦想原稿的导航。`RoamNavigationTest` 验证实际 Compose 页面和返回路径。
+- `FamilySession.kt` 管理直连操作和状态刷新。`DirectSessionTest` 验证通信中断后只查询状态，成功刷新后清除警告。
+- 本地测试加 `-PsimulateAndroid` 可运行 Robolectric。参见[验收记录](VERIFICATION.md)和[备份格式](BACKUP_FORMAT.md)。
+
+## 历史交接 · v0.9.0
+
+双端均为本地试用版。参见[方案 §6.9](LifeTimer-Plan.md)、[试用步骤](README.md)、[验收记录](VERIFICATION.md)和[开发日志](DEVLOG.md)。手机 Room v3 与 ZIP v2 沿用前版，配对状态仅保存在各端本机偏好中。`FramePhonePair.kt` 管理手机操作，`FrameActivity.kt` 管理相框确认。两端共用 `FramePairCode.kt` 和 `FramePairState.kt`。首组应用有效期 10 分钟。每次重新生成都会递增序号，达到 999 后需两端解除并重新配对。
+
+```sh
+python3.12 -m unittest discover -s tests -p '*_contract.py'
+./gradlew -PsideBySide :app:testDebugUnitTest :frame:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :frame:assembleDebug
+./gradlew -PsideBySide -PsimulateAndroid :app:testDebugUnitTest
+./gradlew -PsideBySide :app:lintDebug :frame:lintDebug
+```
+
+保留两套测试报告。下一步关注回执长度、重新生成后的误操作、两端分别解绑的可理解性。当前数字协议不能承载私密内容。
+
+## 历史交接 · v0.6.0 离线相框试用
+
+`:frame` 构建独立 APK `org.lifetimer.frame`。手机入口在 `FramePhone.kt`，两端使用 `shared/` 内同一绘图和五位设置码。相框入口通过本机文件选择器或手输接收，预览确认后保存。后续配对和展示授权见方案 §6.5。
+
+## 历史交接 · 2026-12-14 · v0.5.2（9）
 
 从公开提交 `56127c6` 分出。重点检查档案保存、目录合并及 ZIP 恢复的一致性。Room 保持 v2。若旧数据已出现冲突，先保留原文件与已有备份，核对提示的记录后再试。见[验收记录](VERIFICATION.md)。
 

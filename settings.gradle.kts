@@ -23,3 +23,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "LifeTimer"
 include(":app")
+include(":frame")

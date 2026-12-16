@@ -51,18 +51,25 @@ object Archive {
                 member(path,bytes.inputStream(),BackupZip.mib.toLong())
             }
             val media=mutableMapOf<String,String>()
-            documents(data,{ id -> media.getOrPut(id) {
+            fun attachment(id:String):String=media.getOrPut(id) {
                 val file=File(photos,id)
                 require(file.isFile && file.length() in 1..BackupZip.photoLimit && file.canonicalFile==File(photos.canonicalFile,id)) { "手记照片缺失或无效，未能完整导出" }
                 val filename=id+"."+imageExtension(file)
                 file.inputStream().use { member("人生计时器/附件/$filename",it,BackupZip.photoLimit) }; filename
-            } }) { path,text -> markdown("人生计时器/$path",text) }
+            }
+            documents(data,::attachment,includeDreams=true) { path,text -> markdown("人生计时器/$path",text) }
+            for(scene in data.scenes) {
+                RiverArchive.links(scene,data); scene.validate()
+                for(work in scene.art()) checkDrawing(File(photos,work.hash),work.bytes,work.hash)
+                RiverArchive.media(scene).forEach { attachment(it) }
+                markdown("${RiverArchive.prefix}${scene.id}.river",RiverArchive.encode(scene))
+            }
             markdown(BackupZip.manifest,BackupZip.sums(hashes))
         }
         onClosed()
     }
 
-    internal fun documents(data:Snapshot,filename:(String)->String,markdown:(String,String)->Unit) {
+    internal fun documents(data:Snapshot,filename:(String)->String,includeDreams:Boolean=false,markdown:(String,String)->Unit) {
             fun note(folder:String,title:String,id:String,type:String,body:String="",vararg fields:Pair<String,Any>) {
                 val text=buildString {
                     append("---\nlt_schema: 1\nlt_type: $type\nlt_id: ${quoted(id)}\nlt_title: ${quoted(title)}\n")
@@ -109,6 +116,15 @@ object Archive {
                 }
                 note("记录",e.date,e.id,"entry",e.body+link+albumLinks(albumFiles),"event" to e.momentId,"date" to e.date,"picture" to attachment,
                     "album" to e.album,"album_files" to albumFiles.joinToString(","),"deleted" to e.deleted)
+            }
+            if(includeDreams) for(dream in data.dreams) {
+                dream.validate()
+                require(dream.eventId.isEmpty() || dream.eventId in data.byId) { "梦境关联事件不存在" }
+                val names=dream.photoIds().map(filename)
+                note("梦境",dream.title,dream.id,"dream",dream.diary+albumLinks(names),
+                    "date" to dream.date,"event" to dream.eventId,"deleted" to dream.deleted,"style" to dream.style,
+                    "light" to dream.light,"still" to dream.still,"album" to dream.album,"album_files" to names.joinToString(","),
+                    "source" to dream.source,"content_type" to dream.contentType,"generation_note" to dream.generationNote)
             }
     }
 }

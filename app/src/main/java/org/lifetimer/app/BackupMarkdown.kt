@@ -54,10 +54,11 @@ object BackupMarkdown {
         require(items.all(safeId::matches) && items.distinct()==items) { "人物标识无效或重复" }; return items
     }
 
-    fun scan(files:Map<String,String>,validateReferences:Boolean=true):MarkdownScan {
+    fun scan(files:Map<String,String>,validateReferences:Boolean=true,allowDreams:Boolean=true):MarkdownScan {
         val notes=mutableListOf<BackupNote>(); val ignored=mutableListOf<String>(); val errors=mutableListOf<String>()
         val profiles=mutableListOf<Profile>(); val tags=mutableListOf<Category>(); val events=mutableListOf<Moment>()
         val entries=mutableListOf<Entry>(); val stats=mutableListOf<Statistic>(); val seen=mutableMapOf<String,String>()
+        val dreams=mutableListOf<Dream>()
         for((path,raw) in files) try {
             val text=raw.removePrefix("\uFEFF"); val opening=delimiter.find(text)
             if(opening?.range?.first!=0) { ignored+=path; continue }
@@ -87,7 +88,7 @@ object BackupMarkdown {
             require(field("schema")=="1") { "不支持的 lt_schema" }
             val type=field("type"); val id=field("id"); require(safeId.matches(id)) { "lt_id 无效" }
             seen.put(id,path)?.let { other-> errors+="$other: 重复 ID $id ($path)"; errors+="$path: 重复 ID $id ($other)" }
-            val title=field("title"); require(title.isNotBlank()) { "标题为空" }
+            val title=field("title"); require(type=="dream" || title.isNotBlank()) { "标题为空" }
             var unusedBody=false
             var attachments=emptyList<String>()
             when(type) {
@@ -130,12 +131,25 @@ object BackupMarkdown {
                     entries+=entry.copy(body=entry.body.removeSuffix(suffix))
                     unusedBody=title!=date
                 }
+                "dream" -> {
+                    require(allowDreams) { "目录同步不支持梦境" }
+                    val dream=Dream(id,title,field("date"),body,field("event"),field("deleted").toBooleanStrict(),
+                        field("style"),field("light"),field("still").toBooleanStrict(),field("album"),field("source"),
+                        field("content_type"),field("generation_note"))
+                    dream.validate()
+                    attachments=field("album_files").let { if(it.isEmpty()) emptyList() else it.split(',') }
+                    require(attachments.all { it.substringAfterLast('.') in listOf("jpg","png","gif","webp","avif","heic","bin") && '.' in it } &&
+                        attachments.map { it.substringBeforeLast('.') }==dream.photoIds()) { "梦境附件顺序或标识不匹配" }
+                    val suffix=albumLinks(attachments).replace("\n",eol)
+                    require(body.endsWith(suffix)) { "梦境照片链接不匹配" }
+                    dreams+=dream.copy(diary=body.removeSuffix(suffix))
+                }
                 "statistic" -> stats+=Statistic(id,field("person"),title,field("unit","天"),body,field("variables",""),field("event",""))
                 else -> error("未知 lt_type: $type")
             }
             notes+=BackupNote(path,id,type,raw,fields,body,(fields.keys-used)+if(unusedBody) setOf("正文或标题") else emptySet(),attachments)
         } catch(ex:Exception) { errors+="$path: ${ex.message ?: "属性无效"}" }
-        val data=Snapshot(profiles,tags,events,entries,stats)
+        val data=Snapshot(profiles,tags,events,entries,stats,dreams)
         if(!validateReferences) return MarkdownScan(notes,ignored,errors,data)
         val media=entries.groupBy { it.momentId }.mapValues { (_,rows) -> rows.flatMap { it.images() }.map { it.id }.toSet() }
         fun check(id:String,action:()->Unit) { try { action() } catch(ex:Exception) { errors+="${seen[id]}: ${ex.message ?: "关联无效"}" } }
@@ -150,6 +164,7 @@ object BackupMarkdown {
             require((moment.others.split(',')+moment.owner).all { it.isEmpty() || it in data.peopleById }) { "关联人物不存在" }
         }
         for(entry in entries) check(entry.id) { require(entry.momentId in data.byId) { "手记关联事件不存在" } }
+        for(dream in dreams) check(dream.id) { require(dream.eventId.isEmpty() || dream.eventId in data.byId) { "梦境关联事件不存在" } }
         for(stat in stats) check(stat.id) {
             require(stat.personId in data.peopleById && (stat.eventId.isEmpty() || stat.eventId in data.byId)) { "统计关联不存在" }
             stat.validateFormula()

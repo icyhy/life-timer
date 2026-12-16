@@ -84,7 +84,7 @@ internal class DirectorySync(private val db:LifeDb,private val photos:File,priva
         }; return notes to hashes
     }
     private suspend fun inputs(scratch:File):SyncInputs {
-        val (local,lm)=local(db.withTransaction { RestoreRoom.snapshot(db.dao()) }); val (remote,rm)=directory(scratch)
+        val (local,lm)=local(db.withTransaction { RestoreRoom.syncSnapshot(db.dao()) }); val (remote,rm)=directory(scratch)
         return SyncInputs(local,remote,lm,rm)
     }
     private fun media(data:MarkdownScan,input:SyncInputs,base:Notes):Notes = buildMap {
@@ -185,7 +185,7 @@ internal class DirectorySync(private val db:LifeDb,private val photos:File,priva
         val files=BackupFiles(photos)
         try {
             db.withTransaction {
-                val dao=db.dao(); val before=local(RestoreRoom.snapshot(dao))
+                val dao=db.dao(); val before=local(RestoreRoom.syncSnapshot(dao))
                 require(before==(input.local to input.localMedia)) { "本机已变化，请重做预览" }
                 for((path,hash) in hashes) {
                     val id=path.substringAfter('/').substringBeforeLast('.')
@@ -197,7 +197,7 @@ internal class DirectorySync(private val db:LifeDb,private val photos:File,priva
                 require(verified==(input.remote+target to input.remoteMedia+hashes)) { "目录最终回读不一致" }
                 parsed.data.people.forEach { dao.write(it) }; parsed.data.tags.forEach { dao.write(it) }; parsed.data.events.forEach { dao.write(it) }
                 parsed.data.entries.asReversed().forEach { dao.write(it) }; parsed.data.stats.forEach { dao.write(it) }
-                require(local(RestoreRoom.snapshot(dao))==(after to hashes)) { "本机回读不一致" }
+                require(local(RestoreRoom.syncSnapshot(dao))==(after to hashes)) { "本机回读不一致" }
             }
         } catch(ex:Throwable) { files.rollback(); throw ex }
         files.committed(); save(stateFile,mapOf("base" to target+plan.heldBase,"baseMedia" to hashes))

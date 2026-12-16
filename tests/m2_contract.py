@@ -59,7 +59,7 @@ class Migration(unittest.TestCase):
         self.assertEqual(('deleted', ''), db.execute('select state,cover from Moment').fetchone())
         for query, rows in original.items():
             self.assertEqual(rows, db.execute(query).fetchall())
-        self.assertIn('.addMigrations(MIGRATION_1_2)', store)
+        self.assertIn('.addMigrations(MIGRATION_1_2,MIGRATION_2_3,MIGRATION_3_4)', store)
 
     def test_trash_restore_changes_only_selected_flag(self):
         db = sqlite3.connect(':memory:')

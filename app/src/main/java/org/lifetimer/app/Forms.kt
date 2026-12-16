@@ -11,6 +11,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.*
 import java.time.*
@@ -48,7 +49,7 @@ fun Form(title:String,close:(()->Unit)?=null,body:@Composable ColumnScope.()->Un
 fun Field(label:String,text:String,lines:Int=1,change:(String)->Unit) {
     CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
         OutlinedTextField(value=text,onValueChange=change,label={Text(label)},singleLine=lines==1,
-            minLines=lines,modifier=Modifier.fillMaxWidth(),shape=MaterialTheme.shapes.medium)
+            minLines=lines,modifier=Modifier.fillMaxWidth().testTag(label),shape=MaterialTheme.shapes.medium)
     }
 }
 

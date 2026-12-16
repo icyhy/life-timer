@@ -9,8 +9,11 @@ class HomeWiring(unittest.TestCase):
     def test_settings_and_clock_share_scene_and_motion_controls(self):
         clock = (SRC / 'MainActivity.kt').read_text()
         ui = (SRC / 'HomeControls.kt').read_text() if (SRC / 'HomeControls.kt').exists() else ''
-        for text in ('home.scene.at(', 'home.still', 'Scene.NIGHT', 'drawOval', 'MotionDurationScale', 'Lifecycle.State.RESUMED'):
+        lake = (SRC.parents[6] / 'shared/src/main/java/org/lifetimer/app/Lake.kt').read_text()
+        for text in ('home.scene.at(', 'home.still', 'Lifecycle.State.RESUMED'):
             self.assertIn(text, clock)
+        for text in ('Scene.NIGHT', 'drawOval', 'MotionDurationScale', 'Lifecycle.State.RESUMED'):
+            self.assertIn(text, lake)
         for text in ('Scene.entries', '减少动态', '首页回忆', 'Lake('):
             self.assertIn(text, ui)
         self.assertIn('HomeSettings(vm)', (SRC / 'Pages.kt').read_text())

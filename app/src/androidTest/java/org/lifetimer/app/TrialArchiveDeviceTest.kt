@@ -27,7 +27,7 @@ class TrialArchiveDeviceTest {
             old.execSQL("INSERT INTO Entry VALUES ('legacy','root','2020-01-01','旧手记','aa')")
             old.version=1
         }
-        val upgraded=Room.databaseBuilder(context,LifeDb::class.java,name).addMigrations(MIGRATION_1_2).allowMainThreadQueries().build()
+        val upgraded=Room.databaseBuilder(context,LifeDb::class.java,name).addMigrations(MIGRATION_1_2,MIGRATION_2_3,MIGRATION_3_4).allowMainThreadQueries().build()
         val target=Room.inMemoryDatabaseBuilder(context,LifeDb::class.java).allowMainThreadQueries().build()
         val root=kotlin.io.path.createTempDirectory(context.cacheDir.toPath(),"lt04-").toFile()
         try {

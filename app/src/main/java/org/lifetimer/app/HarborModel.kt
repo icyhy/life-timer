@@ -5,7 +5,6 @@ import java.time.LocalDate
 import java.time.format.DateTimeParseException
 
 internal enum class HomeTheme(val label:String) { ORIGINAL("跟随原景"), HARBOR("等风靠岸") }
-internal enum class Sail(val label:String) { CLAY("陶橙"), APRICOT("杏黄"), LAKE("湖蓝") }
 
 internal data class EventStyle(val theme:HomeTheme=HomeTheme.ORIGINAL,val sail:Sail=Sail.CLAY,
     val light:Scene?=null,val lamp:Boolean=true) {
@@ -22,7 +21,6 @@ internal data class EventStyle(val theme:HomeTheme=HomeTheme.ORIGINAL,val sail:S
     }
 }
 
-internal data class HarborFrame(val progress:Float,val lit:Boolean)
 
 internal fun progressStart(text:String):LocalDate? = if(text.isBlank()) null else try {
     LocalDate.parse(text)

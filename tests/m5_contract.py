@@ -19,9 +19,11 @@ class HarborWiring(unittest.TestCase):
     def test_pager_resolves_current_event_and_passes_frame_to_shared_canvas(self):
         clock = (SRC / 'MainActivity.kt').read_text()
         for hook in ('items.getOrNull(pager.currentPage)', 'styleFor(', 'harborFrame(',
-                     'style.scene(', 'drawHarbor(', 'home.still', 'goal.count(now,m.unit)'):
+                     'style.scene(', 'Lake(past,scene,', 'home.still', 'goal.count(now,m.unit)'):
             self.assertIn(hook, clock)
-        drawing = (SRC / 'HarborDrawing.kt').read_text()
+        shared = SRC.parents[6] / 'shared/src/main/java/org/lifetimer/app'
+        self.assertIn('drawHarbor(', (shared / 'Lake.kt').read_text())
+        drawing = (shared / 'HarborDrawing.kt').read_text()
         for hook in ('frame.progress', 'frame.lit', 'Brush.radialGradient', 'Sail.CLAY', 'Sail.APRICOT', 'Sail.LAKE'):
             self.assertIn(hook, drawing)
 

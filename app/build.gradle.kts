@@ -13,12 +13,21 @@ android {
         applicationId = "org.lifetimer.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.5.2"
+        versionCode = 19
+        versionName = "0.13.2"
+        buildConfigField("boolean", "LOCAL_PROBE", "false")
         val sideBySide = providers.gradleProperty("sideBySide").isPresent
         if (sideBySide) applicationIdSuffix = ".trial"
         manifestPlaceholders["appLabel"] = if (sideBySide) "@string/trial_name" else "@string/app_name"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+    sourceSets["main"].java.srcDir("../shared/src/main/java")
+    if (providers.gradleProperty("localProbe").isPresent) {
+        buildTypes.getByName("debug") {
+            applicationIdSuffix = ".probe"
+            buildConfigField("boolean", "LOCAL_PROBE", "true")
+        }
+        sourceSets["debug"].res.srcDir("src/localProbe/res")
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {

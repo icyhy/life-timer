@@ -44,6 +44,7 @@ val colors=lightColorScheme(primary=Ink, secondary=Ember, background=Paper, surf
 
 class MainActivity : ComponentActivity() {
     private val model: LifeViewModel by viewModels()
+    private val roamSaves: RoamSaves by viewModels()
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         try { model.edits.recover(savedInstanceState?.getString("edit-draft")) }
@@ -51,7 +52,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val clock=ForegroundClock(this); lifecycle.addObserver(clock)
         setContent { CompositionLocalProvider(LocalWallTime provides clock.time) {
-            MaterialTheme(colorScheme=colors) { LifeTimer(model,clock) }
+            MaterialTheme(colorScheme=colors) { LifeTimer(model,clock,roamSaves) }
         } }
     }
     override fun onSaveInstanceState(outState:Bundle) {
@@ -70,7 +71,7 @@ data class Editor(val event: Moment?=null,val person: Profile?=null)
 val pages = listOf("时光","人生","足迹","我的")
 
 @Composable
-internal fun LifeTimer(vm: LifeViewModel,clock:ForegroundClock) {
+internal fun LifeTimer(vm: LifeViewModel,clock:ForegroundClock,roamSaves:RoamSaves) {
     val data by vm.snapshot.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var past by rememberSaveable { mutableStateOf(false) }
@@ -78,6 +79,7 @@ internal fun LifeTimer(vm: LifeViewModel,clock:ForegroundClock) {
     var opened by rememberSaveable { mutableStateOf("") }
     var photoOwner by rememberSaveable { mutableStateOf("") }
     var listing by rememberSaveable { mutableStateOf(false) }
+    var roaming by rememberSaveable { mutableStateOf(false) }
     val pagesState=rememberSaveableStateHolder()
     var week by rememberSaveable { mutableStateOf("") }
     var weekPerson by rememberSaveable { mutableStateOf("") }
@@ -122,6 +124,7 @@ internal fun LifeTimer(vm: LifeViewModel,clock:ForegroundClock) {
     fun close() {
         when {
             editing!=null -> vm.edits.requestClose()
+            roaming -> roaming=false
             photoOwner.isNotEmpty() -> photoOwner=""
             listing -> listing=false
             opened.isNotEmpty() -> opened=""
@@ -129,7 +132,7 @@ internal fun LifeTimer(vm: LifeViewModel,clock:ForegroundClock) {
             else -> tab=0
         }
     }
-    val overlay=editing!=null || listing || current!=null || photoOwner.isNotEmpty()
+    val overlay=roaming || editing!=null || listing || current!=null || photoOwner.isNotEmpty()
     BackHandler(overlay || tab!=0) { close() }
     Scaffold(contentWindowInsets=WindowInsets.safeDrawing,
         snackbarHost={SnackbarHost(snackbar)},
@@ -155,6 +158,7 @@ internal fun LifeTimer(vm: LifeViewModel,clock:ForegroundClock) {
                         opened=""; show(saved)
                     }
                 }
+                roaming -> RoamScreen(data,vm,roamSaves,::close)
                 listing -> EventList(events,data,::close,{ show(it) }) { edit(Moment()) }
                 photoOwner.isNotEmpty() -> key(photoOwner) { AnniversaryReader(photoOwner,data,vm,::close) }
                 current!=null -> Detail(current,data,vm,::close,::edit,::select) { photoOwner=current.moment.id }
@@ -163,8 +167,10 @@ internal fun LifeTimer(vm: LifeViewModel,clock:ForegroundClock) {
                         pagesState.removeState("weekTimeline");weekPerson=person;week=start.toString();tab=2
                     }) { vm.edits.open(Profile()) }
                 }
-                tab==0 -> ClockPage(events,data,past,focus,now,
-                    { past=it; focus="_" },{ focus=it },{ listing=true },::edit,::select,vm) { photoOwner=it }
+                tab==0 -> pagesState.SaveableStateProvider("clock") {
+                    ClockPage(events,data,past,focus,now,{ past=it; focus="_" },{ focus=it },
+                        { listing=true },::edit,::select,vm,{ roaming=true }) { photoOwner=it }
+                }
                 tab==2 -> pagesState.SaveableStateProvider(if(week.isEmpty()) "timeline" else "weekTimeline") {
                     Timeline(data,vm,if(week.isEmpty()) "" else weekPerson,week,if(week.isEmpty()) null else ::close,::select)
                 }
@@ -194,85 +200,9 @@ fun DrawScope.navIcon(i:Int,c:Color) {
 }
 
 @Composable
-internal fun Lake(past:Boolean,scene:Scene,still:Boolean,harbor:HarborFrame?=null,sail:Sail=Sail.CLAY) {
-    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val moving=!still && scene!=Scene.STATIC && lifecycle==Lifecycle.State.RESUMED
-    val ripple=remember(scene,past) { Animatable(0f) }
-    var played by remember(scene,past) { mutableStateOf(false) }
-    var animating by remember(scene,past) { mutableStateOf(false) }
-    LaunchedEffect(ripple,moving) {
-        if(moving && !played && coroutineContext[MotionDurationScale]?.scaleFactor!=0f) {
-            played=true; animating=true
-            try { ripple.animateTo(1f,tween(850)) } finally { animating=false }
-        }
-    }
-    Canvas(Modifier.fillMaxSize()) {
-        val w=size.width; val h=size.height
-        val sky=when(scene) {
-            Scene.DAWN -> if(past) Color(0xFFF3CEB9) else Color(0xFFD4DAEA)
-            Scene.DAY -> if(past) Color(0xFFF4E6C9) else Color(0xFFC9E8F1)
-            Scene.DUSK -> if(past) Color(0xFFEFB29E) else Color(0xFFD8BED5)
-            Scene.NIGHT -> if(past) Color(0xFF332934) else Color(0xFF16283F)
-            else -> if(past) Color(0xFFF2DACE) else Color(0xFFDCECE9)
-        }
-        val horizon=when(scene) {
-            Scene.NIGHT -> if(past) Color(0xFF654A51) else Color(0xFF456277)
-            Scene.DUSK -> Color(0xFFFFCD94)
-            Scene.DAWN -> Color(0xFFFFE4CF)
-            else -> Color(0xFFFFF3DE)
-        }
-        drawRect(Brush.verticalGradient(listOf(sky,horizon),endY=h*.65f))
-        if(scene==Scene.NIGHT) repeat(48) { star ->
-            drawCircle(Paper.copy(alpha=.4f+(star%4)*.12f),(.7f+(star%3)*.35f).dp.toPx(),Offset(w*((star*73+11)%101)/101f,h*((star*29+3)%59)/110f))
-        }
-        val sun=if(scene==Scene.NIGHT) Color(0xFFFFEAC8) else if(past) Color(0xFFEE9362) else Color(0xFFFFB277)
-        // Keep bright discs out of the central countdown, including at large font scales.
-        val sunHeight=when(scene) { Scene.DAY -> .46f; Scene.NIGHT -> .46f; Scene.DAWN -> .57f; else -> .56f }
-        if(scene==Scene.NIGHT || scene==Scene.DAY)
-            drawCircle(sun,min(w*.052f,h*.035f),Offset(w*.885f,h*sunHeight))
-        else drawCircle(sun,min(w*.084f,h*.05f),Offset(w*.72f,h*sunHeight))
-        val mountains=if(past) listOf(0xFFE1BE9C,0xFFC19A81,0xFF956D5E,0xFF664C42) else
-            listOf(0xFFC5D4C6,0xFF9AB9B0,0xFF5D8981,0xFF2E5D57)
-        mountains.forEachIndexed { j,rgb ->
-            val shape=Path().apply {
-                moveTo(0f,h*.71f)
-                for (x in 0..200) {
-                    val u=x/200f
-                    val y=.61f+j*.032f-.14f*abs(u-.52f)+.017f*sin(8f*u+j*2f)+.004f*sin(57f*u+j)+.003f*sin(x*3.7f)
-                    lineTo(w*u,h*y)
-                }
-                lineTo(w,h*.71f); close()
-            }
-            drawPath(shape,if(scene==Scene.NIGHT) lerp(Color(rgb),sky,.64f) else Color(rgb))
-        }
-        val deep=if(past) Color(0xFF48332C) else Color(0xFF153D3A)
-        val shore=if(scene==Scene.NIGHT) horizon else if(past) Color(0xFFE4B38C) else Color(0xFF99BCB4)
-        drawRect(Brush.verticalGradient(listOf(shore,deep),
-            startY=h*.69f,endY=h*.88f),Offset(0f,.69f*h),Size(w,h*.31f))
-        repeat(85) { i ->
-            val x=w*((i*83)%101)/101f; val y=h*(.694f+((i*31)%87)/760f)
-            drawLine(Paper.copy(alpha=.26f),Offset(x,y),Offset(x+w*.045f,y),1.dp.toPx())
-        }
-        val mast=if(harbor!=null) drawHarbor(harbor,sail,scene) else {
-            val center=w*.54f
-            drawPath(Path().apply { moveTo(center,h*.705f);lineTo(center,h*.768f);lineTo(center-w*.055f,h*.768f);close() },Paper)
-            drawPath(Path().apply { moveTo(center+w*.008f,h*.72f);lineTo(center+w*.008f,h*.768f);lineTo(center+w*.044f,h*.768f);close() },Color(0xFFF5BD85))
-            drawLine(deep,Offset(center-w*.06f,h*.776f),Offset(center+w*.05f,h*.776f),4.dp.toPx(),StrokeCap.Round)
-            center
-        }
-        val wave=ripple.value
-        if(moving && animating && wave>0f && wave<1f) {
-            val width=w*(.04f+.14f*wave); val height=h*(.004f+.01f*wave)
-            drawOval(Paper.copy(alpha=.52f*(1f-wave)),Offset(mast-width/2,h*.79f-height/2),Size(width,height),
-                style=androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
-        }
-    }
-}
-
-@Composable
 fun ClockPage(all:List<Dated>,data:Snapshot,past:Boolean,focus:String,now:Instant,
     switch:(Boolean)->Unit,focusOn:(String)->Unit,list:()->Unit,edit:(Moment)->Unit,
-    detail:(Moment)->Unit,vm:LifeViewModel,readPhotos:(String)->Unit) {
+    detail:(Moment)->Unit,vm:LifeViewModel,roam:()->Unit,readPhotos:(String)->Unit) {
     val items=all.filter { (it.phase==Phase.PAST)==past && (it.moment.parent.isEmpty() || it.moment.pinned || it.moment.id==focus) }
         .sortedWith(compareByDescending<Dated> { it.moment.pinned }
             .thenBy { it.phase==Phase.PENDING }
@@ -307,6 +237,7 @@ fun ClockPage(all:List<Dated>,data:Snapshot,past:Boolean,focus:String,now:Instan
                     }
                 }
                 TextButton(onClick={edit(Moment())}) { Text("新建",color=foregroundInk) }
+                TextButton(onClick=roam) { Text("时光漫游",color=foregroundInk) }
             }
             if (items.isEmpty()) {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top=24.dp),horizontalAlignment=Alignment.CenterHorizontally) {

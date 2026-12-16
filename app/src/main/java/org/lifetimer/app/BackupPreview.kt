@@ -25,6 +25,8 @@ internal data class BackupPreview(val local:Snapshot,val newIds:Set<String>,val 
                 fun row(id:String,value:Any) { if(put(id,value)!=null) issue(id,"同一 ID 对应多条记录") }
                 data.people.forEach { row(it.id,it) }; data.tags.forEach { row(it.id,it) }; data.events.forEach { row(it.id,it) }
                 data.entries.forEach { row(it.id,it) }; data.stats.forEach { row(it.id,it) }
+                data.dreams.forEach { row(it.id,it) }
+                data.scenes.forEach { if(it.ownerId!="self") issue(it.id,"归属不符"); row(it.id,it) }
             }
             val saved=rows(local); val incoming=rows(scan.data); val added=mutableSetOf<String>(); val same=mutableSetOf<String>(); val conflicts=mutableSetOf<String>()
             for((id,row) in incoming) when(val old=saved[id]) {
@@ -32,26 +34,30 @@ internal data class BackupPreview(val local:Snapshot,val newIds:Set<String>,val 
                 row -> same+=id
                 else -> { conflicts+=id; if(old.javaClass!=row.javaClass) issue(id,"与本地记录类型不同") }
             }
-            scan.notes.filter { it.unsupported.isNotEmpty() }.forEach { issue(it.id,"Room v2 不能无损保存: ${it.unsupported.joinToString()}") }
-            val localPictures=local.entries.flatMap { it.images() }.map { it.id }.toSet()
+            scan.notes.filter { it.unsupported.isNotEmpty() }.forEach { issue(it.id,"Room 不能无损保存: ${it.unsupported.joinToString()}") }
+            val localPictures=local.entries.flatMap { it.images() }.map { it.id }.toSet()+local.dreams.flatMap { it.photoIds() }+local.scenes.flatMap(RiverArchive::media)
             val references=scan.data.entries.flatMap { entry -> entry.images().map { it.id to entry } }
-            for((id,entries) in references.groupBy({ it.first },{ it.second })) {
+            val owners=references.map { it.first to it.second.id }+scan.data.dreams.flatMap { dream -> dream.photoIds().map { it to dream.id } }
+            val riverOwners=scan.data.scenes.flatMap { scene -> RiverArchive.media(scene).map { it to scene.id } }
+            for((id,records) in (owners+riverOwners).groupBy({ it.first },{ it.second })) {
                 val photo=backup.photos[id] ?: continue
                 try {
                     val dest=File(dir,id); require(!Files.isSymbolicLink(dir.toPath()) && !Files.isSymbolicLink(dest.toPath())) { "照片路径为符号链接" }
                     if(Files.exists(dest.toPath(),NOFOLLOW_LINKS)) {
                         require(dest.isFile) { "照片路径不是文件" }
-                        if(dest.length()!=photo.file.length() || BackupZip.hash(dest)!=photo.hash) for(entry in entries) {
-                            if(same.remove(entry.id)) conflicts+=entry.id
-                            if(entry.id in added) issue(entry.id,"照片 $id 与本地文件内容不同")
+                        if(dest.length()!=photo.file.length() || BackupZip.hash(dest)!=photo.hash) for(record in records) {
+                            if(same.remove(record)) conflicts+=record
+                            if(record in added) issue(record,"照片 $id 与本地文件内容不同")
                         }
-                    } else if(id in localPictures) issue(entries.first().id,"本地引用的照片 $id 缺失")
-                } catch(ex:Exception) { issue(entries.first().id,ex.message ?: "无法检查照片") }
+                    } else if(id in localPictures) issue(records.first(),"本地引用的照片 $id 缺失")
+                } catch(ex:Exception) { issue(records.first(),ex.message ?: "无法检查照片") }
             }
             fun refs(row:Any):List<String> = when(row) {
                 is Moment -> row.others.split(',')+listOf(row.owner,row.category,row.anchor,row.parent)+
                     references.filter { it.first==row.cover && it.second.momentId==row.id }.map { it.second.id }
                 is Entry -> listOf(row.momentId)
+                is Dream -> listOf(row.eventId)
+                is RiverScene -> listOf(row.sourceId,row.journal)
                 is Statistic -> listOf(row.personId,row.eventId)
                 else -> emptyList()
             }

@@ -94,6 +94,9 @@ class DirectorySyncTest {
             tree.failAfter=1; assertTrue(runCatching { session().confirm(initial,emptyMap()) }.isFailure)
             assertEquals(listOf("附件/aa.png"),tree.writes); val interrupted=session().preview()
             assertTrue(interrupted.recovering); assertNull(interrupted.state["base"])
+            val privateDream=Dream(id="private-dream",eventId=event.id,diary="private-diary",album="bb")
+            File(photos,"bb").writeBytes(pixel); source.dao().write(privateDream)
+            assertEquals(interrupted,session().preview())
             session().confirm(interrupted,emptyMap()); val original=File(tree.root,tree.paths().single { it.startsWith("事件/") })
             val renamed=File(original.parentFile,"rename.md"); assertTrue(original.renameTo(renamed))
             renamed.writeText(renamed.readText().replace("lt_schema:","# 不动\ncustom: 'test'\nlt_schema:").replace("原文","[[目录]]"))
@@ -104,6 +107,8 @@ class DirectorySyncTest {
             val before=fresh.preview(); assertTrue(dest.dao().all().isEmpty()); fresh.confirm(before,emptyMap())
             assertEquals(event.copy(title="本机",note="[[目录]]"),dest.dao().all().single()); assertEquals(entry,dest.dao().entry("journal"))
             assertArrayEquals(pixel,File(copy,"aa").readBytes()); val done=tree.writes.size
+            assertEquals(listOf(privateDream),source.dao().backupDreams()); assertTrue(dest.dao().backupDreams().isEmpty())
+            assertFalse(tree.paths().any { "bb.png" in it || "梦境/" in it }); assertFalse(File(copy,"bb").exists())
             fresh.confirm(fresh.preview(),emptyMap()); assertEquals(done,tree.writes.size)
         } finally { source.close(); dest.close(); root.deleteRecursively() }
     }

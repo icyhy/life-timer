@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:label="${appLabel}" android:theme="@style/AppTheme"
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application android:label="${appLabel}" android:theme="@style/AppTheme" android:networkSecurityConfig="@xml/drawing_network"
         android:icon="@drawable/ic_life" android:allowBackup="false" android:supportsRtl="true">
         <provider android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.posters" android:grantUriPermissions="true"
